@@ -1,51 +1,16 @@
-# FX Rush — project notes for Claude
+# FX Rush — Agent Guide
 
-Browser pixel auto-battler on the vendored PixelFX library. Status and the current / next iteration plan live in
-[docs/ROADMAP.md](docs/ROADMAP.md) — read it first and update it when an iteration ends.
+Browser pixel auto-battler on vendored PixelFX. Read [docs/ROADMAP.md](docs/ROADMAP.md) first and update it at iteration end.
 
 ## Commands
+- Node 20.19+ / 22.12+: `npm ci` · `npm run dev` (`http://localhost:5173`, FX Lab at `/fxlab.html`) · `npm run build` (`dist/`).
+- `npm test` (real module regressions, CI) · `npm run build && npm run test:browser` (installed Chrome locally, Playwright Chromium in CI; writes nothing into repo).
+- `npm run smoke` (PixelFX self-test, **must stay 244 pass**) · `npm run audit` (regenerates `docs/COVERAGE.md`, **must stay 242/244 wired**).
+- `npm run e2e` (needs running dev server + local Chrome `channel: "chrome"`; pass `--out DIR` to avoid writing `docs/screenshots/`; same channel for `tools/shot.mjs` & `tools/profile.mjs`).
 
-- `npm ci` — install (Node 20.19+ / 22.12+; `node_modules/` is not committed).
-- `npm run dev` — game at http://localhost:5173, FX Lab at `/fxlab.html`.
-- `npm test` — skill regression tests on the real game modules (also runs in CI).
-- `npm run build && npm run test:browser` — fast interaction, touch, settings and production loading regressions.
-  Uses installed Chrome locally; CI installs Playwright Chromium. No screenshots or reports are written into the repo.
-- `npm run smoke` — headless self-test of all PixelFX effects (must stay 244 pass).
-- `npm run audit` — regenerates `docs/COVERAGE.md`; wired-in-code count must stay 242/244 (see the exclusions below).
-- `npm run e2e` — needs a running dev server and local Chrome; writes `docs/screenshots/`. Sessions can be picked
-  with arguments (see the header of `tools/e2e.mjs`); `--out DIR` redirects screenshots and the runtime report.
-- `npm run build` — static site in `dist/`.
-
-## Browsers
-
-- Hands-on checks (feel, visuals, brightness, layout — anything judged by looking at the game): use the
-  **ego-browser** skill (Ego, the owner's everyday Chromium browser) on the running dev server, and take screenshots
-  there.
-- Batch regression (`npm run e2e`, `tools/shot.mjs`, `tools/profile.mjs`): keep Playwright with the installed Chrome
-  (`channel: "chrome"`), so runs stay repeatable and match CI.
-- Ego is not needed to *play*; the game runs in any modern browser.
-
-## Rules
-
-- PixelFX under `third_party/pixelfx/` is vendored unmodified; do not edit it. Adapt in `src/engine/pfx.js` / `src/fx/`.
-- Keep every upstream effect in use, except the two the owner excluded as too big and distracting:
-  `ui/crit-number` and `explosions/cartoon-pow` (FX Lab only; do not bring them back into play). When removing an
-  effect from one role, make sure it still has another, and keep its role text in `src/fx/usage.js` accurate.
-- Controls: two modes (`settings.mode`, Tab / title strip / pause menu). **auto** (default): the hero does
-  everything, the player only picks level-up cards; clicks do nothing. **manual**: A/D move, Space jump, click =
-  attack toward the clicked side; no auto walk, target or attack. Skills, ultimates and combo variety are automatic
-  in both. Do not add attack hotkeys.
-- Variety: hero blows come from shuffle bags (`src/game/hero.js` `COMBO`, all 12 melee acts); ultimates from a
-  shuffle bag over all 12 moves; skills fire longest-waiting first. Don't reintroduce plain random picks.
-- Readability over spectacle: damage numbers are small and merged; world effect light is scaled by `FX_LIGHT` in
-  `src/fx/director.js`; big bursts stay out of the fight (the ultimates are
-  the one place for a show: slow motion, dimmed scene, letterbox, name plate); nothing bright should
-  sit on top of the fighters for long.
-- Sound: recorded samples come from Freesound; the rest, and the music, stay synthesized in `src/engine/audio.js`,
-  which also keeps every synth voice as the fallback for a sample that has not loaded. The owner chooses by ear in
-  `tools/audition.html` (dev server): one pick means only that one works, several mean all of them work, none means
-  keep the synth. A browser tab's unsaved view can be stale, so read the owner's choices from the owner's own tab.
-  Change sounds through `tools/sfx-picks.json` and `npm run sfx -- build` (needs ffmpeg and `FREESOUND_API_KEY` in the
-  git-ignored `.env.local`); never edit `src/engine/sfx-manifest.js` or `public/audio/CREDITS.md` by hand. Only CC0 and
-  CC BY sounds; every file must stay credited. `public/audio` stays under 1.5 MB.
-- README is in English.
+## Core Rules
+- **Vendored PixelFX**: never edit `third_party/pixelfx/`; adapt in `src/engine/pfx.js` and `src/fx/`.
+- **Effect coverage**: keep every upstream effect wired except the two excluded (`ui/crit-number`, `explosions/cartoon-pow` — FX Lab only, never restore to combat). Update role text in `src/fx/usage.js` when reassigning.
+- **Controls (`settings.mode`)**: **auto** (default: hero auto-acts, player only picks level-up cards, clicks do nothing) and **manual** (A/D move, Space jump, click attacks clicked side; no auto walk/target/attack). Skills/ultimates/combos stay automatic in both; never add attack hotkeys.
+- **Variety & readability**: hero melee (`src/game/hero.js` `COMBO`, 12 acts) and ultimates (12 moves) use shuffle bags; skills fire longest-waiting first (never plain random). Keep damage numbers small/merged, scale world light via `FX_LIGHT` (`src/fx/director.js`), and reserve big spectacle for ultimates (nothing bright lingers over fighters).
+- **Sound pipeline**: recorded Freesound samples fall back to synth voices in `src/engine/audio.js` (music stays synth). Owner auditions in `tools/audition.html` (read from owner's own tab; unsaved tabs can be stale). Update via `tools/sfx-picks.json` + `npm run sfx -- build` (needs ffmpeg + `FREESOUND_API_KEY` in gitignored `.env.local`); never hand-edit `src/engine/sfx-manifest.js` or `public/audio/CREDITS.md`. CC0/CC BY only, all credited, `public/audio` < 1.5 MB.
