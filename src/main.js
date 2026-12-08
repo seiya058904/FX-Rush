@@ -150,6 +150,7 @@ function resetInput(releaseHeld = false) {
 // ---- input routing per screen
 function handleInput() {
   if (input.take("mute")) toggleMute();
+  if (input.take("hud")) cycleHud();
   if (input.take("debug")) showFps = !showFps;
   const clicks = input.takeClicks();
   // a closing transition is running: where to go has been decided, and nothing asked now may run after it
@@ -208,8 +209,9 @@ function handleInput() {
           const [x, y, w, h] = cardRect(i);
           if (c.x >= x && c.x < x + w && c.y >= y && c.y < y + h) g.chooseCard(i);
         }
-      // idle play: the game picks after a few seconds
-      if ((settings.autoPick || TEST.auto) && cs.chosen < 0 && cs.t > (TEST.auto ? 0.6 : 6)) g.chooseCard(bestCard(g));
+      // idle play: the game picks after a few seconds (6 s default, 1.5 s in fastPick spectator flow)
+      const pickDelay = TEST.auto ? 0.6 : settings.fastPick ? 1.5 : 6;
+      if ((settings.autoPick || TEST.auto) && cs.chosen < 0 && cs.t > pickDelay) g.chooseCard(bestCard(g));
       return;
     }
     if (input.take("mode")) toggleMode();
@@ -313,6 +315,15 @@ function toTitle() {
   titleAmbience();
   playMusic("title");
 }
+function cycleHud(quiet) {
+  settings.hud = { full: "minimal", minimal: "hidden", hidden: "full" }[settings.hud] ?? "full";
+  saveSettings();
+  if (!quiet) sfx("ui");
+  if (game && state === "play" && !quiet && settings.hud !== "hidden") {
+    const label = { full: "完整界面", minimal: "精简观赏" }[settings.hud];
+    game.banner = { title: label, sub: "按 H 切换界面 · 纯净/精简/完整", t: 0, dur: 1.2, small: true };
+  }
+}
 function toggleMode(quiet) {
   settings.mode = settings.mode === "manual" ? "auto" : "manual";
   saveSettings();
@@ -347,8 +358,15 @@ function pauseAction(id) {
       break;
     case "autoPick":
       settings.autoPick = !settings.autoPick;
-      // Turning it back on grants a full six seconds instead of choosing immediately.
+      // Turning it back on grants a full countdown instead of choosing immediately.
       if (settings.autoPick && game?.cards?.chosen === -1) game.cards.t = 0;
+      break;
+    case "fastPick":
+      settings.fastPick = !settings.fastPick;
+      if (game?.cards?.chosen === -1) game.cards.t = 0;
+      break;
+    case "hud":
+      cycleHud(true);
       break;
     case "quality":
       settings.quality = { auto: "high", high: "mid", mid: "low", low: "auto" }[settings.quality];

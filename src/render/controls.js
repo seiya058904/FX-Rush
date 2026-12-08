@@ -117,7 +117,7 @@ export function createControls(actions) {
             grid.append(menuItem("resume"), menuItem("mode"), menuItem("build"), button("游戏设置", () => { section = "settings"; }, "settings"), menuItem("restart"), menuItem("title"));
           } else {
             grid.append(button("返回暂停菜单", () => { section = "main"; returnFocus = "settings"; }, "back"));
-            for (const id of ["autoPick", "shake", "flashes", "quality", "music", "sfx", "mute"]) grid.append(menuItem(id));
+            for (const id of ["autoPick", "fastPick", "hud", "shake", "flashes", "quality", "music", "sfx", "mute"]) grid.append(menuItem(id));
           }
           panel.append(grid);
           if (section === "main") {
@@ -183,7 +183,8 @@ export function createControls(actions) {
         previousCards = cs;
       }
       if (countdown) {
-        const text = settings.autoPick ? `${Math.max(0, Math.ceil(6 - cs.t))} 秒后自动选择 · 点此关闭` : "自动选择已关闭 · 点此开启";
+        const total = settings.fastPick ? 1.5 : 6;
+        const text = settings.autoPick ? `${Math.max(0, Math.ceil(total - cs.t))} 秒后自动选择 · 点此关闭` : "自动选择已关闭 · 点此开启";
         if (countdown.textContent !== text) countdown.textContent = text;
       }
       previousType = type;

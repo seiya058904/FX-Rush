@@ -11,6 +11,7 @@ const KEYS = {
   Enter: "confirm", NumpadEnter: "confirm",
   Escape: "pause", KeyP: "pause",
   KeyM: "mute",
+  KeyH: "hud",
   Tab: "mode",
   Digit1: "pick1", Digit2: "pick2", Digit3: "pick3", Numpad1: "pick1", Numpad2: "pick2", Numpad3: "pick3",
   F3: "debug",
@@ -33,7 +34,7 @@ let usedTouch = false;
 
 window.addEventListener("keydown", (e) => {
   // Native buttons keep activation/navigation keys; game-wide shortcuts still work.
-  if (e.target.closest?.("#game-controls button, #game-controls summary") && !["Escape", "KeyP", "KeyM", "F3", "Digit1", "Digit2", "Digit3", "Numpad1", "Numpad2", "Numpad3"].includes(e.code)) return;
+  if (e.target.closest?.("#game-controls button, #game-controls summary") && !["Escape", "KeyP", "KeyM", "KeyH", "F3", "Digit1", "Digit2", "Digit3", "Numpad1", "Numpad2", "Numpad3"].includes(e.code)) return;
   const a = KEYS[e.code];
   if (!a) return;
   if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "F3", "Tab"].includes(e.code)) e.preventDefault();
