@@ -10,9 +10,8 @@ const { damage } = await load("/src/game/combat.js");
 const { updateStatus } = await load("/src/game/status.js");
 const { Projectile } = await load("/src/game/projectiles.js");
 const { Pickup } = await load("/src/game/pickups.js");
-const { frame, clearFrame, setCamera } = await load("/src/engine/pfx.js");
+const { frame, clearFrame, setCamera, makeFx, preload, isLoaded } = await load("/src/engine/pfx.js");
 const { STEP } = await load("/src/config.js");
-const { preload, isLoaded } = await load("/src/engine/pfx.js");
 after(close);
 
 const BASE_CRIT = 0.08;
@@ -444,4 +443,63 @@ test("fractional XP survives scene changes but never leaks into the next run", (
   g.skills.add("greed"); g.xpNext = 1000;
   for (let i = 0; i < 6; i++) g.gainXp(1);
   assert.equal(g.xp, 6, "new run must not inherit the previous fractional bonus");
+});
+
+test("custom PixelFX effects draw cleanly and end empty on schedule", () => {
+  const cases = [
+    ["fxrush/weapon-conjure", { x: 160, y: -30 }],
+    ["fxrush/boss-telegraph", { x: 160, y: 0, kind: "area", radius: 36, dur: 0.8 }],
+    ["fxrush/boss-telegraph", { x: 160, y: 0, kind: "jump", radius: 90, dur: 0.8 }],
+    ["fxrush/hero-dash", { x: 160, y: 0 }],
+  ];
+  setCamera(0);
+  for (const [id, opts] of cases) {
+    const inst = makeFx(id, opts);
+    assert.ok(inst, `${id} should instantiate`);
+    inst.update(0.08);
+    clearFrame(frame);
+    inst.draw(frame);
+    const activePx = frame.color.some((v) => v !== 0) || frame.light.some((v) => (v & 0xffffff) !== 0);
+    assert.equal(activePx, true, `${id} draws active pixels mid-effect`);
+    inst.update((opts.dur ?? inst.meta.duration) + 0.1);
+    clearFrame(frame);
+    inst.draw(frame);
+    const endPx = frame.color.some((v) => v !== 0) || frame.light.some((v) => (v & 0xffffff) !== 0);
+    assert.equal(endPx, false, `${id} draws nothing after completion`);
+  }
+});
+
+test("baked split pure-loop effects share one bank across light levels and draw both layers", async () => {
+  await preload(["holy/divine-shield"]);
+  const g = newRun();
+  const h1 = g.fx.play("holy/divine-shield", { x: g.hero.x, y: 0, layer: "split", light: 0.35, bake: true });
+  const h2 = g.fx.play("holy/divine-shield", { x: g.hero.x + 20, y: 0, layer: "split", light: 0.8, bake: true });
+  assert.ok(h1?.bank && h2?.bank, "pure loop should be baked");
+  assert.equal(h1.bank, h2.bank, "light scaling must not bust the baked bank key");
+  assert.equal(h1.bank.split, true, "split layer enables split baking");
+  setCamera(g.camX);
+  clearFrame(frame);
+  g.fx.draw("back");
+  const backDrawn = frame.color.some((v) => v !== 0) || frame.light.some((v) => (v & 0xffffff) !== 0);
+  clearFrame(frame);
+  g.fx.draw("front");
+  const frontDrawn = frame.color.some((v) => v !== 0) || frame.light.some((v) => (v & 0xffffff) !== 0);
+  assert.equal(backDrawn && frontDrawn, true, "both back and front baked halves draw pixels");
+});
+
+test("boss phase 2 cancels lingering countdown and card opening retires level-up text", async () => {
+  await preload(["ui/countdown", "ui/level-up"]);
+  const g = newRun();
+  g.beginLevelUp();
+  assert.equal(g.fx.has("level-up"), true);
+  g.openCards();
+  assert.equal(g.fx.has("level-up"), false, "level-up banner effect retires before cards cover the screen");
+  g.cards = null;
+  g.startBoss();
+  g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, tag: "boss-countdown", from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.5 });
+  assert.equal(g.fx.has("boss-countdown"), true);
+  g.boss.hp = Math.floor(g.boss.maxHp * 0.4);
+  g.boss.onHit();
+  assert.equal(g.boss.phase2, true);
+  assert.equal(g.fx.has("boss-countdown"), false, "phase 2 banner retires active boss countdown");
 });

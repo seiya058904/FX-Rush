@@ -81,14 +81,14 @@ export const PAUSE_ITEMS = [
   { id: "title", label: () => "返回标题" },
 ];
 export function pauseRect(i) {
-  return [102, Math.round(20 + i * 10.6), 116, 10];
+  return [102, 19 + i * 11, 116, 10];
 }
 export function drawPause(ctx, sel, fps) {
   ctx.fillStyle = "rgba(5,3,12,0.68)";
   ctx.fillRect(0, 0, W, H);
-  panel(ctx, 94, 4, 132, 173, { hi: "#6a5894" });
-  drawText(ctx, "暂停", 160, 7, { color: UI.gold, align: "center", scale: 1, outline: INK });
-  rect(ctx, 104, 18, 112, 1, "#3a2e54");
+  panel(ctx, 94, 3, 132, 174, { hi: "#6a5894" });
+  drawText(ctx, "暂停", 160, 6, { color: UI.gold, align: "center", scale: 1, outline: INK });
+  rect(ctx, 104, 17, 112, 1, "#3a2e54");
   PAUSE_ITEMS.forEach((it, i) => {
     const [x, y, w, h] = pauseRect(i);
     if (i === sel) {

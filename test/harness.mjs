@@ -2,6 +2,7 @@
 // the pixelfx alias and the lazily loaded effects included). Only the browser's page objects are stubbed.
 
 import { createServer } from "vite";
+import { ModuleRunner, ESModulesEvaluator, createNodeImportMeta } from "vite/module-runner";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -19,8 +20,22 @@ Object.assign(globalThis, {
 });
 
 const server = await createServer({ root: ROOT, configFile: `${ROOT}vite.config.js`, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false } });
-export const load = (path) => server.ssrLoadModule(path);
-export const close = () => server.close();
+// Direct transport.invoke avoids Vite's channel send/connect RPC IDs (nanoid -> Math.random),
+// which otherwise collide when tests reset seedRandom() while dynamic effect imports are in flight.
+const runner = new ModuleRunner(
+  {
+    transport: { invoke: (payload) => server.environments.ssr.hot.handleInvoke(payload) },
+    createImportMeta: createNodeImportMeta,
+    sourcemapInterceptor: false,
+    hmr: false,
+  },
+  new ESModulesEvaluator(),
+);
+export const load = (path) => runner.import(path);
+export const close = async () => {
+  await runner.close();
+  await server.close();
+};
 
 /** Math.random, seeded: monsters use it for small variations, and tests compare whole runs. */
 export function seedRandom(seed) {

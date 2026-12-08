@@ -66,6 +66,7 @@ class Boss {
   onHit() {
     if (!this.phase2 && this.hp < this.maxHp * 0.5) {
       this.phase2 = true;
+      this.g.fx.stopTag("boss-countdown");
       this.enterPhase2?.();
       this.g.banner = { title: "狂暴化", sub: "PHASE 2", t: 0, dur: 1.4, small: true, danger: true };
       sfx("roar");
@@ -180,7 +181,7 @@ class Colossus extends Boss {
       this.introFx = true;
       this.g.fx.play("spawn/summon-rise", { x: this.x, y: 0, prio: 0, layer: "split", speed: 1.5, life: 2.4 });
       this.later(1.15, () => {
-        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerHot });
+        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, tag: "boss-countdown", from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerHot });
       });
     }
     if (Math.random() < 0.3) this.g.shake(1.5, 0.1);
@@ -470,7 +471,7 @@ class Glacier extends Boss {
       this.introFx = true;
       this.g.fx.play("ice/freeze", { x: this.x, y: 0, actor: rigActor(SKINS.frost).actor, palette: RAMPS.frost, prio: 0, life: 2.4, speed: 1.6, layer: "split" });
       this.later(1.15, () => {
-        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.frost });
+        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, tag: "boss-countdown", from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.frost });
       });
       this.g.fx.play("weather/god-rays", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 6, every: 3, palette: ["#04060e", "#0a1830", "#14305a", "#2a5a8a", "#5a9ac8", "#a8dcf0", "#e8faff", "#ffffff"], light: 0.38 });
     }
@@ -740,7 +741,7 @@ class Oculus extends Boss {
       this.body = g.fx.play("shadow/void-orb", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 0, life: 999, layer: "back", light: 0.55, bake: true });
       g.fx.play("arcane/portal", { x: this.x, y: this.ey + 30, palette: RAMPS.void, prio: 0, life: 2.4, layer: "back", bake: true });
       this.later(1.15, () => {
-        g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerVoid });
+        g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, tag: "boss-countdown", from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerVoid });
       });
       this.handles = [this.body];
     }

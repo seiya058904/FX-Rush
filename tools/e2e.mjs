@@ -203,6 +203,8 @@ if (only.includes("manual"))
     const mode = await page.evaluate(() => JSON.parse(localStorage.getItem("fxrush.settings") ?? "{}").mode);
     if (mode !== "manual") (res.ok = false), res.notes.push(`Tab did not switch to manual (mode ${mode})`);
     await noCards();
+    // let any auto-mode blow or stride started before Tab finish before measuring manual idle
+    await page.waitForFunction(() => { const h = window.__fxrush.game.hero; return !h.act && !h.moveOverride && Math.abs(h.vx) < 1; }, undefined, { timeout: 2500 }).catch(() => {});
     // left alone, the hero neither walks nor cuts
     const idle0 = await page.evaluate(() => { const h = window.__fxrush.game.hero; return { x: h.x, n: Object.values(h.moveCount).reduce((a, b) => a + b, 0) }; });
     await page.waitForTimeout(1200);
@@ -332,7 +334,7 @@ if (only.includes("outro"))
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => window.__fxrush.state === "pause", undefined, { timeout: 3000 });
     };
-    const RETRY = [84, 150], LEAVE = [160, 150], MENU_RESTART = [160, 74], MENU_TITLE = [160, 162];
+    const RETRY = [84, 150], LEAVE = [160, 150], MENU_RESTART = [160, 57], MENU_TITLE = [160, 166];
     // what is asked in one go; the screen it must end on; how many new runs may appear on the way
     const cases = [
       ["single retry click", toResults, async () => { await click(...RETRY); }, "play", 1],

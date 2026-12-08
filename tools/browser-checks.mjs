@@ -318,6 +318,21 @@ try {
     assert.equal(result.hp, 91);
     assert.equal(result.dead, true);
   });
+
+  await check("spectator HUD cycling (H) and fast auto-pick countdown work without breaking pause controls", {}, async (p) => {
+    await start(p, devUrl);
+    assert.equal(await p.evaluate(async () => (await import("/src/settings.js")).settings.hud), "full");
+    await p.keyboard.press("KeyH"); await frame(p);
+    assert.equal(await p.evaluate(async () => (await import("/src/settings.js")).settings.hud), "minimal");
+    await p.keyboard.press("KeyH"); await frame(p);
+    assert.equal(await p.evaluate(async () => (await import("/src/settings.js")).settings.hud), "hidden");
+    await p.keyboard.press("KeyH"); await frame(p);
+    assert.equal(await p.evaluate(async () => (await import("/src/settings.js")).settings.hud), "full");
+    await p.evaluate(() => window.__fxrush.pauseAction("fastPick"));
+    await p.evaluate(() => window.__fxrush.game.openCards());
+    await p.waitForTimeout(1900);
+    assert.ok(await p.evaluate(() => window.__fxrush.game.cards === null || window.__fxrush.game.cards.chosen >= 0), "fastPick chooses within 1.5s");
+  });
   console.log(`${passed}/${passed} browser checks passed`);
 } finally {
   await browser?.close();
