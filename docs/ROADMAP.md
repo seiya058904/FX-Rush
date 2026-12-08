@@ -2,18 +2,21 @@
 
 Living status and iteration plan. Update it at the end of each iteration so work can resume on any machine.
 
-## Current status (2026-11-12, iteration 8)
+## Current status (2026-12-08, iteration 9 — local)
 
-- Playable run: 3 scenes, 3 bosses, 12 auto-cast skills, ~7 minutes. Deployed to GitHub Pages by `.github/workflows/pages.yml`.
-- Sound: 24 sounds use Freesound samples, the rest and the music are synthesized (see iteration 5).
-- PixelFX (vendored at `third_party/pixelfx/`, see `UPSTREAM.md`): **244 / 244** effects load and pass the headless self-test; 242 are wired into play (2 excluded by choice, see iteration 4) (`docs/COVERAGE.md`, `npm run audit`). All 12 `moves/*` ultimates, the `melee/*` acts and the skeleton rig are in use. Latest local and CI validation results are recorded under iteration 8.
-- Already automatic: targeting and walking, the melee chain, every skill, ultimates (fire when RUSH is full), level-up picks (after 6 s).
+- Playable run: 3 scenes, 3 bosses, 12 auto-cast skills, ~7 minutes. Deployed to GitHub Pages by `.github/workflows/pages.yml` (iteration 9 local commits ready; push/deploy pending authorization).
+- Sound: 24 sounds use Freesound samples, the rest and the music are synthesized (see iterations 5 and 9).
+- PixelFX (vendored at `third_party/pixelfx/`, see `UPSTREAM.md`): **244 / 244** effects load and pass the headless self-test; 242 are wired into play (2 excluded by choice, see iteration 4) (`docs/COVERAGE.md`, `npm run audit`). All 12 `moves/*` ultimates, the `melee/*` acts and the skeleton rig are in use, plus 4 project-specific custom PixelFX effects under `src/fx/custom/`. Latest local validation results are recorded under iteration 9.
+- Already automatic: targeting and walking, the melee chain, every skill, ultimates (fire when RUSH is full), level-up picks (after 6 s, or 1.5 s with fast auto-pick), plus `H` spectator HUD cycling (`full / minimal / hidden`).
 - Iteration 6: input boundaries, immediate settings, essential-resource readiness/reload, and touch menus/portrait choices.
   Published to GitHub Pages on 2026-11-07; deployment record linked below.
 - Iteration 7: readable run builds, touch results, dialog focus, DoT/shatter correctness and hostile projectile fallbacks.
   Published on 2026-11-11. CI, Pages deployment and live asset verification passed; closeout recorded below.
 - Iteration 8: fractional XP bonuses, consistent chest rewards and descriptions, and temporary buffs that preserve
   permanent upgrades. Published on 2026-11-12; final CI, Pages deployment and live asset/startup checks passed.
+- Iteration 9: flagship audio-visual polish, 3 new custom PixelFX combat cues, boss/scene/HUD upgrades, spectator HUD
+  modes, Web Audio mix/ducking/phrasing, and high-density combat performance optimizations. All local commits verified;
+  awaiting push and GitHub Pages deployment authorization.
 
 ## Iteration 2 — one-button attack, calmer screen (done, deployed)
 
@@ -164,6 +167,22 @@ the tools can only measure level, attack and spectrum.
       Both live HTML entries and all 26 JS/CSS assets returned HTTP 200. Every asset SHA-256 matched the local build;
       the HTML entries matched after line-ending normalization. Ego opened the live release and entered gameplay:
       core resources and fonts ready, no resource load failures.
+
+## Iteration 9 — audio-visual flagship polish, spectator UX and high-density performance (local, push pending)
+
+- [x] **Upstream PixelFX audit**: checked `patch-gg/pixelfx` (`a841596...main`, 0.3.1); diff contains only 4 documentation/metadata files and zero runtime or effect changes. `third_party/pixelfx/` kept completely untouched.
+- [x] **Combat choreography & custom PixelFX cues (`5568b50`)**: added 3 original PixelFX effects (`fxrush/weapon-conjure`, `fxrush/boss-telegraph`, `fxrush/hero-dash`), validated for bounds (`0 outsidePx`), empty completion (`0 endPx`), determinism and frame cost (`0.069–0.275 ms`). Added hero weapon-conjure glint, evade pose/afterimages/footstep dust; two-beat boss intros (`WARNING` -> `FIGHT!`), high-contrast telegraphs, Phase 2 upgrades for all 3 bosses, Void Oculus right-third framing and pupil tracking fix, and retired `ui/level-up` on card open.
+- [x] **Compositing, baking & auto-quality performance (`3289bd7`)**: replaced `endFrame` hot loop with 32-bit compositing + `LIGHT_KNEE` soft-knee additive light compression (eliminating dense-combat white-out blobs); added dual-layer (`split`) pure-loop baking, sparse bounding-box weather blending, crowd light scaling, modulo-free background/floor blitting, trash-mob `status/slowed` cap, and time-based auto-quality downgrade (`slowSec`/`fastSec`).
+      Fixed-seed (`seed=42`, 1280×720, prod build, max 6-skill builds) benchmarks vs baseline (`3029c94`):
+      - Stage 1: `over16msPct` `3.3% -> 0.4%`, `dropped` `85 -> 41`, `minQuality` `0 -> 2`.
+      - Stage 2: `rafAvgMs` `14.19 -> 10.11` (-29%), `cpuAvgMs` `14.32 -> 10.16` (-29%), `over16msPct` `33.8% -> 11.1%`, `dropped` `185 -> 65`, `minQuality` `0 -> 1`.
+      - Stage 3: `rafAvgMs` `10.61 -> 8.31` (-22%), `cpuAvgMs` `10.72 -> 7.35` (-31%), `dropped` `180 -> 44`, `minQuality` `0 -> 2`.
+      - Stage 3 @ 4× CPU throttle: `avgFps` `16.62 -> 32.32` (+94%), `cpuAvgMs` `59.07 -> 30.77` (-48%), `finalQuality` `2 (stuck) -> 0`.
+- [x] **Scenes, HUD & spectator UX (`44cbb1a`, `4b447d4`)**: enriched all 3 pixel scenes (Ember Forge ash/gears/cauldrons; Frozen Ruins deeper colonnade/gothic arches/spires/blowing snow; Neon Void bevelled platforms/cyber towers/neon pulses/stepped gate pylons; Title moon & open-sky prompt). Fixed CJK `scale: 2` banner/cinema overlap, dimmed HUD during ultimate cinema, polished level-up cards and integer 11px pause rows, and added `H` spectator HUD cycling (`full`/`minimal`/`hidden`) + `fastPick` (`1.5s` auto-pick) across desktop and touch menus.
+- [x] **Audio mix, anti-fatigue & music phrasing (`5062d82`)**: added 34 Hz SFX high-pass, brickwall safety limiter (`-2.5 dB`), dynamic music LPF/ducking across `normal`/`cinema`/`cards`/`pause`, global voice cap (soft 16 / hard 20 with P0/P1/P2 priorities), rapid-fire anti-fatigue attenuation + micro pitch/pan spread, and 4-bar A/B harmonic evolution + drum fills across all 5 chiptune tracks. Automated Chrome Web Audio metering passed (`24` samples loaded, `maxVoices 21`, `peak 0.793`, `0` clipped, `mutePeak 0`); subjective ear auditioning remains separate.
+- [x] **Review refinement & full verification (`4b447d4`)**: cancelled lingering boss `FIGHT!` countdown on Phase 2 entry; switched `test/harness.mjs` to Vite 8 `ModuleRunner` direct `transport.invoke` to prevent `seedRandom()` from colliding with channel `nanoid()` RPC IDs; updated `tools/e2e.mjs` pause coordinates and manual-idle settle check.
+      Verified locally: **27/27** unit tests, **11/11** focused browser checks, **5/5** production E2E sessions (`afk-full-run` 3-stage victory 674 kills / 12 melee acts / 12 ultimates, `rare-branches`, `manual-controls`, `outro-navigates-once`, `mobile-touch`), **244/244** effect self-test (`0 warn, 0 fail`), registry **244/244**, audit **242/244 wired**, production build (`154 ms`).
+- [ ] Push to `main`, confirm `.github/workflows/pages.yml` CI/Pages deployment and verify live assets (awaiting explicit push authorization).
 
 ## Resuming on another machine
 

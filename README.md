@@ -116,8 +116,9 @@
 | Manual: move | **A / D** · **← / →** | — |
 | Manual: jump | **Space** · **W** · **↑** | swipe up |
 | Skills, RUSH ultimates | automatic in both modes | automatic |
-| Pick a level-up card | **1 / 2 / 3** · click · **←/→ + Enter** (auto-picks after 6 s) | tap |
-| Pause & settings (shake, flashes, auto-pick, quality, volume) | **Esc** · **P** | **II** top-right |
+| Pick a level-up card | **1 / 2 / 3** · click · **←/→ + Enter** (auto-picks after 6 s, or 1.5 s in fast mode) | tap |
+| Cycle spectator HUD (**full / minimal / hidden**) | **H** · pause menu | pause settings |
+| Pause & settings (shake, flashes, auto-pick, fast-pick, HUD, quality, volume) | **Esc** · **P** | **II** top-right |
 | Mute | **M** | pause menu |
 
 A run is three scenes and three bosses, about **7 minutes**. One second wind per run; the boss key ends each scene.
@@ -196,11 +197,13 @@ third_party/    PixelFX, vendored at a pinned commit
 
 - `npm run smoke` — checks drawing, canvas bounds, lifecycle and frame cost for all 244 effects (same bounds rule as
   upstream `tools/check.mjs`). Latest local validation results are recorded in [docs/ROADMAP.md](docs/ROADMAP.md).
-- `npm test` — 24 regressions covering skill lifecycles, cast counters, freeze/shatter rules, complete build snapshots,
-  projectile fallback rendering/collisions, fractional XP and chest rewards, and overlapping temporary buffs.
-- `npm run build && npm run test:browser` — ten focused browser checks: input boundaries, mixed mouse/keyboard card
-  selection, immediate settings, flash suppression, production resource failures and recovery, slow loading, and portrait/
-  landscape touch menus, build inspection, dialog focus, touch results and visible fallback projectiles.
+- `npm test` — 27 regressions covering skill lifecycles, cast counters, freeze/shatter rules, complete build snapshots,
+  projectile fallback rendering/collisions, fractional XP and chest rewards, overlapping temporary buffs, custom PixelFX
+  cues, dual-layer loop baking and boss phase-2 banner cleanup.
+- `npm run build && npm run test:browser` — eleven focused browser checks: input boundaries, mixed mouse/keyboard card
+  selection, immediate settings, flash suppression, production resource failures and recovery, slow loading, portrait/
+  landscape touch menus, build inspection, dialog focus, touch results, visible fallback projectiles, and spectator HUD
+  cycling (`H`) / fast auto-pick.
   Uses installed Chrome locally and Playwright Chromium in CI.
 - `npm run e2e` (needs a running dev server and local Chrome) — a full idle run with real damage that clears all three bosses, six god-mode build sessions that drive every skill to level 5 across all scenes, a rare-branch session, manual controls (click, move, jump, pause, focus loss, four window sizes, restart, back to title, death and retry) and a touch-phone session. Screenshots are kept in `docs/screenshots/`.
   Pass `--out <directory>` to keep screenshots and the runtime report outside the repository. Idle runs must win all
