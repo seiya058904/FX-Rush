@@ -6,7 +6,8 @@
 
 import { SFX_SAMPLES } from "./sfx-manifest.js";
 
-let ac = null, master, sfxBus, musicBus, comp, noiseBuf, delay, delayGain;
+let ac = null, master, sfxBus, sfxHp, musicBus, musicFilter, musicDuck, comp, limiter, noiseBuf, delay, delayGain;
+let mood = "normal";
 const settings = { master: 0.8, sfx: 0.9, music: 0.45, muted: false };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem("fxrush.audio") ?? "{}"));
@@ -29,22 +30,38 @@ export function initAudio() {
   comp = ac.createDynamicsCompressor();
   comp.threshold.value = -14;
   comp.knee.value = 10;
-  comp.ratio.value = 6;
-  comp.attack.value = 0.002;
-  comp.release.value = 0.18;
+  comp.ratio.value = 5;
+  comp.attack.value = 0.003;
+  comp.release.value = 0.16;
+  // Brickwall safety limiter prevents clipping during 30-kill chain explosions without pumping normal combat.
+  limiter = ac.createDynamicsCompressor();
+  limiter.threshold.value = -2.5;
+  limiter.knee.value = 2;
+  limiter.ratio.value = 18;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.08;
   sfxBus = ac.createGain();
+  sfxHp = ac.createBiquadFilter();
+  sfxHp.type = "highpass";
+  sfxHp.frequency.value = 34;
   musicBus = ac.createGain();
+  musicDuck = ac.createGain();
+  musicDuck.gain.value = 1;
+  musicFilter = ac.createBiquadFilter();
+  musicFilter.type = "lowpass";
+  musicFilter.frequency.value = 16000;
+  musicFilter.Q.value = 0.7;
   delay = ac.createDelay(1);
   delay.delayTime.value = 0.36;
   const fb = ac.createGain();
-  fb.gain.value = 0.32;
+  fb.gain.value = 0.3;
   delayGain = ac.createGain();
-  delayGain.gain.value = 0.22;
+  delayGain.gain.value = 0.2;
   delay.connect(fb).connect(delay);
-  delay.connect(delayGain).connect(musicBus);
-  sfxBus.connect(comp);
-  musicBus.connect(comp);
-  comp.connect(master).connect(ac.destination);
+  delay.connect(delayGain).connect(musicDuck);
+  sfxBus.connect(sfxHp).connect(comp);
+  musicDuck.connect(musicFilter).connect(musicBus).connect(comp);
+  comp.connect(limiter).connect(master).connect(ac.destination);
   const n = ac.sampleRate;
   noiseBuf = ac.createBuffer(1, n, n);
   const d = noiseBuf.getChannelData(0);
@@ -75,6 +92,23 @@ export function suspendAudio(on) {
   if (!ac) return;
   if (on && ac.state === "running") ac.suspend();
   if (!on && ac.state === "suspended") ac.resume();
+}
+/** Smoothly shape the music bed for big moments: normal | cinema (ultimate/boss finish) | cards | pause. */
+export function setAudioMood(next) {
+  if (mood === next) return;
+  mood = next;
+  if (!ac || !musicDuck || !musicFilter) return;
+  const now = ac.currentTime;
+  const cfg = {
+    normal: [1.0, 16000, 0.28],
+    cinema: [0.58, 2200, 0.12],
+    cards: [0.62, 1600, 0.18],
+    pause: [0.42, 900, 0.14],
+  }[next] ?? [1.0, 16000, 0.25];
+  musicDuck.gain.cancelScheduledValues(now);
+  musicDuck.gain.setTargetAtTime(cfg[0], now, cfg[2] * 0.35);
+  musicFilter.frequency.cancelScheduledValues(now);
+  musicFilter.frequency.setTargetAtTime(cfg[1], now, cfg[2] * 0.35);
 }
 
 // ---- building blocks
@@ -144,15 +178,40 @@ const LIMIT = {
   combo: [2, 0.1], shoot: [4, 0.04], ui: [2, 0.04], step: [2, 0.12], spawn: [3, 0.08], stage: [1, 0.5], victory: [1, 1], defeat: [1, 1],
   chest: [1, 0.3], boom3: [2, 0.2], whoosh: [3, 0.05], laser: [3, 0.06], poison: [3, 0.08], earth: [3, 0.07], holy: [3, 0.08],
 };
-const voices = {}, lastAt = {};
+const PRIORITY = {
+  rush: 0, bigboom: 0, levelup: 0, roar: 0, victory: 0, defeat: 0, stage: 0, hurt: 0, select: 0, card: 0, ui: 0, shield: 0, chest: 0,
+  crit: 1, heavy: 1, thunder: 1, explode: 1, shatter: 1, warn: 1, combo: 1, heal: 1,
+};
+const FATIGUE = new Set(["hit", "xp", "kill", "swing", "explode", "zap", "missile", "shoot", "fire", "ice"]);
+const GLOBAL_SOFT_CAP = 16;
+const GLOBAL_HARD_CAP = 20;
+const voices = {}, lastAt = {}, burst = {};
+let activeVoices = 0;
+
+/** Returns a gain multiplier (0 if gated out) applying per-sound limits, global voice cap, and rapid-fire anti-fatigue. */
 function gate(name, dur) {
-  if (!ac || settings.muted) return false;
+  if (!ac || settings.muted) return 0;
   const [max, gap] = LIMIT[name] ?? [4, 0.03], now = ac.currentTime;
-  if ((voices[name] ?? 0) >= max || now - (lastAt[name] ?? -1) < gap) return false;
+  const prio = PRIORITY[name] ?? 2;
+  if (prio >= 2 && activeVoices >= GLOBAL_SOFT_CAP) return 0;
+  if (prio >= 1 && activeVoices >= GLOBAL_HARD_CAP) return 0;
+  if ((voices[name] ?? 0) >= max || now - (lastAt[name] ?? -1) < gap) return 0;
+  // Rapid repeat fatigue tracker: gently softens volume during 10-30x hit/xp/explosion bursts
+  const prev = burst[name] ?? { t: 0, n: 0 };
+  const decay = Math.max(0, 1 - (now - prev.t) / 0.45);
+  const count = prev.n * decay + 1;
+  burst[name] = { t: now, n: count };
+  const fatigueK = FATIGUE.has(name) ? Math.max(0.48, 1 / (1 + Math.max(0, count - 1) * 0.16)) : 1;
+
   voices[name] = (voices[name] ?? 0) + 1;
+  activeVoices++;
   lastAt[name] = now;
-  setTimeout(() => (voices[name] = Math.max(0, (voices[name] ?? 1) - 1)), dur * 1000 + 30);
-  return true;
+  const releaseMs = Math.min(2200, Math.max(40, dur * 1000 + 30));
+  setTimeout(() => {
+    voices[name] = Math.max(0, (voices[name] ?? 1) - 1);
+    activeVoices = Math.max(0, activeVoices - 1);
+  }, releaseMs);
+  return fatigueK;
 }
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -505,12 +564,13 @@ function nextVoice(s) {
   s.last = s.bag.pop();
   return s.voices[s.last];
 }
-function playVoice(v, t, { w = 0.5, pan = 0, pitch = 1 } = {}) {
-  // a heavier blow is a little louder and lower; every take is slightly different
+function playVoice(v, t, { w = 0.5, pan = 0, pitch = 1, gainK = 1, jitter = 0.025 } = {}) {
+  // a heavier blow is a little louder and lower; rapid bursts get subtle pitch/pan spread to prevent ear fatigue
   const src = ac.createBufferSource();
   src.buffer = v.buf;
-  src.playbackRate.value = pitch * (1.08 - w * 0.16) * rnd(0.975, 1.025);
-  src.connect(bus(v.gain * (0.8 + w * 0.4), pan));
+  src.playbackRate.value = Math.max(0.4, Math.min(2.4, pitch * (1.08 - w * 0.16) * rnd(1 - jitter, 1 + jitter)));
+  const p = pan + (jitter > 0.03 ? rnd(-0.14, 0.14) : 0);
+  src.connect(bus(v.gain * (0.8 + w * 0.4) * gainK, p));
   src.start(t, v.offset);
 }
 
@@ -519,10 +579,11 @@ export function sfx(name, opts = {}, delaySec = 0) {
   if (!ac || ac.state !== "running") return;
   const f = SOUNDS[name], s = samples[name];
   if (!f && !s) return;
-  if (!gate(name, s ? s.dur : 0.4)) return;
+  const gainK = gate(name, s ? s.dur : 0.4);
+  if (!gainK) return;
   try {
     const t = ac.currentTime + 0.002 + delaySec;
-    if (s) playVoice(nextVoice(s), t, opts);
+    if (s) playVoice(nextVoice(s), t, { ...opts, gainK, jitter: gainK < 0.85 ? 0.048 : 0.025 });
     else f(t, opts);
   } catch (e) {
     console.warn("sfx", name, e);
@@ -532,6 +593,8 @@ export function sfx(name, opts = {}, delaySec = 0) {
 /** For tools/audition.html and tools/sfx-measure.mjs: both sources through the game's own chain, and a level meter. */
 export const audioLab = {
   context: () => ac,
+  activeVoices: () => activeVoices,
+  mood: () => mood,
   synth(name, opts = {}) {
     SOUNDS[name]?.(ac.currentTime + 0.002, opts);
   },
@@ -549,15 +612,49 @@ export const audioLab = {
   },
 };
 
-// ---- music: a tiny step sequencer
+// ---- music: step sequencer with A/B phrase evolution, bar fills and intensity-driven counter-melody
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);
 const SONGS = {
-  // [bpm, root midi, scale steps, bass pattern (scale degrees, -1 rest), arp pattern, drums: kick, snare, hat (16 steps)]
-  ember: { bpm: 126, root: 38, scale: [0, 2, 3, 5, 7, 8, 10], bass: [0, 0, -1, 0, 0, -1, 3, -1, 0, 0, -1, 0, 5, -1, 4, -1], prog: [0, 5, 3, 4], arp: [0, 2, 4, 7, 4, 2, 0, 2], lead: "square", kick: "x...x...x...x..x", snare: "....x.......x...", hat: "..x...x...x...xx", pad: 0.05 },
-  frost: { bpm: 112, root: 45, scale: [0, 2, 3, 5, 7, 9, 10], bass: [0, -1, -1, 0, -1, -1, 4, -1, 0, -1, -1, 0, 3, -1, -1, -1], prog: [0, 3, 5, 4], arp: [0, 4, 7, 9, 11, 9, 7, 4], lead: "triangle", kick: "x.......x.....x.", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", pad: 0.07 },
-  void: { bpm: 134, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], bass: [0, 0, 7, 0, 0, 7, 0, 5, 0, 0, 7, 0, 3, 3, 5, 4], prog: [0, 1, 5, 4], arp: [0, 7, 3, 7, 10, 7, 3, 7], lead: "sawtooth", kick: "x...x...x...x...", snare: "....x.......x..x", hat: "xxx.xxx.xxx.xxxx", pad: 0.05 },
-  boss: { bpm: 150, root: 38, scale: [0, 1, 3, 5, 7, 8, 11], bass: [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 5, 5, 4, 4], prog: [0, 0, 5, 6], arp: [0, 4, 7, 4, 0, 4, 7, 11], lead: "square", kick: "x.x.x...x.x.x.x.", snare: "....x.......x.xx", hat: "xxxxxxxxxxxxxxxx", pad: 0.04 },
-  title: { bpm: 96, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], bass: [0, -1, -1, -1, -1, -1, -1, -1, 5, -1, -1, -1, 3, -1, -1, -1], prog: [0, 5, 3, 4], arp: [0, 2, 4, 7, 9, 7, 4, 2], lead: "triangle", kick: "x...............", snare: "................", hat: "....x.......x...", pad: 0.08 },
+  ember: {
+    bpm: 126, root: 38, scale: [0, 2, 3, 5, 7, 8, 10],
+    bass: [0, 0, -1, 0, 0, -1, 3, -1, 0, 0, -1, 0, 5, -1, 4, -1],
+    prog: [0, 5, 3, 4], progB: [0, 2, 5, 4],
+    arp: [0, 2, 4, 7, 4, 2, 0, 2], arpB: [4, 7, 9, 7, 4, 2, 4, 7],
+    melody: [7, -1, 9, 7, 5, -1, 4, 2],
+    lead: "square", kick: "x...x...x...x..x", snare: "....x.......x...", hat: "..x...x...x...xx", pad: 0.05, flavor: "ember",
+  },
+  frost: {
+    bpm: 112, root: 45, scale: [0, 2, 3, 5, 7, 9, 10],
+    bass: [0, -1, -1, 0, -1, -1, 4, -1, 0, -1, -1, 0, 3, -1, -1, -1],
+    prog: [0, 3, 5, 4], progB: [5, 3, 2, 4],
+    arp: [0, 4, 7, 9, 11, 9, 7, 4], arpB: [7, 9, 11, 14, 11, 9, 7, 4],
+    melody: [11, -1, 9, -1, 7, 9, 4, -1],
+    lead: "triangle", kick: "x.......x.....x.", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", pad: 0.065, flavor: "frost",
+  },
+  void: {
+    bpm: 134, root: 40, scale: [0, 1, 3, 5, 7, 8, 10],
+    bass: [0, 0, 7, 0, 0, 7, 0, 5, 0, 0, 7, 0, 3, 3, 5, 4],
+    prog: [0, 1, 5, 4], progB: [0, 5, 3, 1],
+    arp: [0, 7, 3, 7, 10, 7, 3, 7], arpB: [7, 10, 12, 10, 7, 5, 3, 7],
+    melody: [10, 7, -1, 8, 7, -1, 5, 3],
+    lead: "sawtooth", kick: "x...x...x...x...", snare: "....x.......x..x", hat: "xxx.xxx.xxx.xxxx", pad: 0.05, flavor: "void",
+  },
+  boss: {
+    bpm: 150, root: 38, scale: [0, 1, 3, 5, 7, 8, 11],
+    bass: [0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 5, 5, 4, 4],
+    prog: [0, 0, 5, 6], progB: [0, 1, 5, 4],
+    arp: [0, 4, 7, 4, 0, 4, 7, 11], arpB: [4, 7, 11, 12, 11, 7, 4, 7],
+    melody: [11, -1, 11, 8, 7, -1, 5, 4],
+    lead: "square", kick: "x.x.x...x.x.x.x.", snare: "....x.......x.xx", hat: "xxxxxxxxxxxxxxxx", pad: 0.04, flavor: "boss",
+  },
+  title: {
+    bpm: 96, root: 45, scale: [0, 2, 3, 5, 7, 8, 10],
+    bass: [0, -1, -1, -1, -1, -1, -1, -1, 5, -1, -1, -1, 3, -1, -1, -1],
+    prog: [0, 5, 3, 4], progB: [0, 3, 5, 4],
+    arp: [0, 2, 4, 7, 9, 7, 4, 2], arpB: [4, 7, 9, 11, 9, 7, 4, 2],
+    melody: null,
+    lead: "triangle", kick: "x...............", snare: "................", hat: "....x.......x...", pad: 0.075, flavor: "frost",
+  },
 };
 let song = null, nextStep = 0, step = 0, timer = 0, songGain = null, intensity = 1;
 function deg(s, d, oct = 0) {
@@ -568,17 +665,24 @@ function schedule() {
   if (!ac || !song) return;
   const s = SONGS[song], spb = 60 / s.bpm / 4;
   while (nextStep < ac.currentTime + 0.14) {
-    const t = nextStep, i = step % 16, bar = Math.floor(step / 16), chord = s.prog[bar % s.prog.length];
+    const t = nextStep, i = step % 16, bar = Math.floor(step / 16);
+    const secB = (bar >> 2) % 2 === 1; // 4-bar A section -> 4-bar B section
+    const fillBar = bar % 4 === 3 && song !== "title";
+    const prog = secB && s.progB ? s.progB : s.prog;
+    const arpPat = secB && s.arpB ? s.arpB : s.arp;
+    const chord = prog[bar % prog.length];
     const out = songGain;
-    if (s.kick[i] === "x") {
-      osc("sine", 150, 42, t, 0.22, 0.85, out, 0.001);
-      noise(t, 0.015, 0.25, out, { type: "highpass", f0: 3000, attack: 0.001 });
+
+    if (s.kick[i] === "x" || (fillBar && i === 14 && intensity > 0.6)) {
+      osc("sine", 150, 42, t, 0.22, 0.82, out, 0.001);
+      noise(t, 0.015, 0.22, out, { type: "highpass", f0: 3000, attack: 0.001 });
     }
-    if (s.snare[i] === "x") {
-      noise(t, 0.14, 0.42, out, { type: "bandpass", f0: 1900, q: 0.8, attack: 0.001 });
-      osc("triangle", 210, 160, t, 0.08, 0.3, out, 0.001);
+    const snareFill = fillBar && (i === 13 || i === 15) && intensity > 0.55;
+    if (s.snare[i] === "x" || snareFill) {
+      noise(t, snareFill ? 0.09 : 0.14, snareFill ? 0.3 : 0.4, out, { type: "bandpass", f0: snareFill ? 2400 : 1900, q: 0.8, attack: 0.001 });
+      osc("triangle", snareFill ? 240 : 210, 160, t, 0.07, snareFill ? 0.2 : 0.28, out, 0.001);
     }
-    if (s.hat[i] === "x" && intensity > 0.3) noise(t, i % 4 === 2 ? 0.07 : 0.025, 0.14, out, { type: "highpass", f0: 8000, attack: 0.001 });
+    if (s.hat[i] === "x" && intensity > 0.3) noise(t, i % 4 === 2 ? 0.07 : 0.025, 0.13, out, { type: "highpass", f0: 8000, attack: 0.001 });
     const b = s.bass[i];
     if (b >= 0) {
       const f = NOTE(deg(s, b + chord, -1));
@@ -586,28 +690,52 @@ function schedule() {
       o.type = "sawtooth";
       o.frequency.value = f;
       fl.type = "lowpass";
-      fl.frequency.setValueAtTime(900, t);
+      fl.frequency.setValueAtTime(secB ? 1050 : 880, t);
       fl.frequency.exponentialRampToValueAtTime(180, t + spb * 1.8);
-      fl.Q.value = 4;
-      env(g, t, 0.004, 0.42, spb * 1.8);
+      fl.Q.value = s.flavor === "ember" ? 5 : 4;
+      env(g, t, 0.004, 0.4, spb * 1.8);
       o.connect(fl).connect(g).connect(out);
       o.start(t);
       o.stop(t + spb * 2);
     }
-    if (i % 2 === 0 && intensity > 0.5) {
-      const a = s.arp[(i / 2) % s.arp.length];
+    if (i % 2 === 0 && intensity > 0.48) {
+      const a = arpPat[(i / 2) % arpPat.length];
       const f = NOTE(deg(s, a + chord, 1));
       const o = ac.createOscillator(), g = ac.createGain(), fl = ac.createBiquadFilter();
       o.type = s.lead;
       o.frequency.value = f;
       fl.type = "lowpass";
-      fl.frequency.value = s.lead === "sawtooth" ? 2400 : 3200;
-      env(g, t, 0.003, 0.09, spb * 1.6);
+      fl.frequency.value = s.lead === "sawtooth" ? 2300 : 3000;
+      env(g, t, 0.003, 0.085, spb * 1.6);
       o.connect(fl).connect(g);
-      g.connect(out);
+      if (s.flavor === "void" && ac.createStereoPanner) {
+        const pan = ac.createStereoPanner();
+        pan.pan.value = Math.sin(step * 0.5) * 0.38;
+        g.connect(pan).connect(out);
+      } else g.connect(out);
       g.connect(delay);
       o.start(t);
       o.stop(t + spb * 2);
+    }
+    // Intensity-driven counter-melody in B sections or boss/high-density fights
+    if (s.melody && i % 2 === 0 && (secB || intensity > 0.72)) {
+      const m = s.melody[(i / 2) % s.melody.length];
+      if (m >= 0) {
+        const f = NOTE(deg(s, m + chord, 1));
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = s.flavor === "frost" ? "sine" : "triangle";
+        o.frequency.value = f;
+        env(g, t, 0.008, s.flavor === "boss" ? 0.085 : 0.065, spb * 2.4);
+        o.connect(g).connect(out);
+        g.connect(delay);
+        o.start(t);
+        o.stop(t + spb * 2.6);
+      }
+    }
+    // Scene signature shimmer: crystalline bell chime on bar starts in Frozen Ruins / title
+    if (i === 0 && s.flavor === "frost") {
+      const bf = NOTE(deg(s, chord + (secB ? 7 : 4), 2));
+      osc("sine", bf, bf, t, spb * 5, 0.045, delay, 0.01);
     }
     if (i === 0) {
       // a soft pad on each bar
@@ -617,7 +745,7 @@ function schedule() {
         o.frequency.value = NOTE(deg(s, d + chord, 0));
         o.detune.value = rnd(-8, 8);
         fl.type = "lowpass";
-        fl.frequency.value = 700;
+        fl.frequency.value = secB ? 820 : 680;
         g.gain.setValueAtTime(0.0001, t);
         g.gain.linearRampToValueAtTime(s.pad, t + spb * 4);
         g.gain.linearRampToValueAtTime(0.0001, t + spb * 16);
@@ -637,7 +765,7 @@ export function playMusic(name) {
   songGain = ac.createGain();
   songGain.gain.setValueAtTime(0.0001, ac.currentTime);
   songGain.gain.linearRampToValueAtTime(0.5, ac.currentTime + 1.2);
-  songGain.connect(musicBus);
+  songGain.connect(musicDuck);
   step = 0;
   nextStep = ac.currentTime + 0.1;
   clearInterval(timer);

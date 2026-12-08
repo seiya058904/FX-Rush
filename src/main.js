@@ -4,7 +4,7 @@ import { W, H, STEP, MAX_FRAME, DEV } from "./config.js";
 import { canvas, ctx, view } from "./engine/screen.js";
 import { input, pointer, idleFor } from "./engine/input.js";
 import { loadFonts, drawText } from "./engine/text.js";
-import { initAudio, sfx, toggleMute, playMusic, setVolume, audioSettings, suspendAudio } from "./engine/audio.js";
+import { initAudio, sfx, toggleMute, playMusic, setVolume, audioSettings, suspendAudio, setAudioMood } from "./engine/audio.js";
 import { preload, loadStats, loadProgress, makeFx, fxModule, beginFrame, endFrame, setCamera, image, frame, ALL_IDS, extraUsed } from "./engine/pfx.js";
 import { Game } from "./game/game.js";
 import { damage } from "./game/combat.js";
@@ -441,6 +441,7 @@ function step(now) {
     }
   }
   if (state === "loading" || state === "load-error" || state === "title") {
+    setAudioMood("normal");
     updateTitle(rdt);
     drawTitleScene(title.t);
     const progress = loadProgress(CORE);
@@ -467,6 +468,7 @@ function step(now) {
       resultsT += rdt;
       game.update(rdt);
     }
+    setAudioMood(state === "pause" ? "pause" : game.cards ? "cards" : game.cine || game.slow ? "cinema" : "normal");
     game.draw(ctx);
     drawFloats(ctx, game);
     drawFlash(ctx, game);
