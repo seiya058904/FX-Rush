@@ -29,7 +29,7 @@ export class Pickup {
     const look = LOOK[kind];
     if (look) {
       const chest = kind === "chest";
-      this.handle = g.fx.play(look[0], { x, y, follow: this, dy: -look[2], center: !chest, prio: kind === "orb" ? 2 : 1, layer: chest ? "back" : "front", life: 99, palette: look[1] ?? undefined, light: 0.8 });
+      this.handle = g.fx.play(look[0], { x, y, follow: this, dy: -look[2], center: !chest, prio: kind === "orb" ? 2 : 1, layer: chest ? "back" : "front", life: 99, palette: look[1] ?? undefined, light: 0.72, bake: !chest });
       // a chest waits, shut, until the hero walks into it
       if (chest && this.handle) this.handle.speed = 0;
     }

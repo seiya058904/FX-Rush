@@ -112,7 +112,7 @@ class Boss {
   warnAt(x, t = 0.9, pal, r = 28) {
     const p = pal ?? this.g.theme.danger;
     this.g.danger(x - r, x + r, t, 0.3);
-    this.g.fx.play("arcane/rune-circle", { x, y: 0, palette: p, prio: 1, life: t, layer: "ground", light: 0.42 });
+    this.g.fx.play("arcane/rune-circle", { x, y: 0, palette: p, prio: 1, life: t, layer: "ground", light: 0.42, bake: true });
     this.g.fx.play("fxrush/boss-telegraph", { x, y: 0, palette: p, radius: r, dur: t, kind: "area", prio: 0, layer: "ground", life: t + 0.05 });
   }
   /** A low jumpable shockwave lane along the floor. */
@@ -356,7 +356,7 @@ class Colossus extends Boss {
     const g = this.g, f = this.facing, tor = { x: this.x + f * 30, y: 0 };
     this.hold(9);
     this.eye = 1;
-    g.fx.play("fire/fire-tornado", { follow: tor, palette: RAMPS.fire, prio: 0, life: 3.2, layer: "split", light: 0.9, height: 90 });
+    g.fx.play("fire/fire-tornado", { follow: tor, palette: RAMPS.fire, prio: 0, life: 3.2, layer: "split", light: 0.72, height: 90, bake: true });
     sfx("fire", { w: 1 });
     g.timers.push({ t: 3.2, tick: 0, update(dt) {
       tor.x += f * 70 * dt;
@@ -621,8 +621,8 @@ class Glacier extends Boss {
   vortex() {
     const g = this.g, x = g.hero.x + (g.rng() - 0.5) * 60, v = { x, y: 0 };
     this.hold(9);
-    g.fx.play("water/whirlpool", { x, y: 2, palette: RAMPS.frost, prio: 1, life: 3, layer: "ground", light: 0.6 });
-    g.fx.play("ice/blizzard-vortex", { follow: v, palette: RAMPS.frost, prio: 0, life: 3, layer: "split", light: 0.8 });
+    g.fx.play("water/whirlpool", { x, y: 2, palette: RAMPS.frost, prio: 1, life: 3, layer: "ground", light: 0.55, bake: true });
+    g.fx.play("ice/blizzard-vortex", { follow: v, palette: RAMPS.frost, prio: 0, life: 3, layer: "split", light: 0.65, bake: true });
     g.timers.push({ t: 3, tick: 0, update: (dt) => {
       const h = g.hero;
       if (Math.abs(h.x - v.x) < 90) h.vx += Math.sign(v.x - h.x) * 140 * dt;
@@ -737,8 +737,8 @@ class Oculus extends Boss {
     const g = this.g;
     if (!this.introFx) {
       this.introFx = true;
-      this.body = g.fx.play("shadow/void-orb", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 0, life: 999, layer: "back", light: 0.6 });
-      g.fx.play("arcane/portal", { x: this.x, y: this.ey + 30, palette: RAMPS.void, prio: 0, life: 2.4, layer: "back" });
+      this.body = g.fx.play("shadow/void-orb", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 0, life: 999, layer: "back", light: 0.55, bake: true });
+      g.fx.play("arcane/portal", { x: this.x, y: this.ey + 30, palette: RAMPS.void, prio: 0, life: 2.4, layer: "back", bake: true });
       this.later(1.15, () => {
         g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerVoid });
       });
@@ -859,7 +859,7 @@ class Oculus extends Boss {
     g.fx.play("shadow/soul-drain", { x: this.x, y: this.ey, center: true, palette: RAMPS.void, prio: 1, life: 2, layer: "back" });
     for (let i = 0; i < 3; i++) {
       const x = this.x + (i - 1) * 60;
-      g.fx.play("arcane/portal", { x, y: -40, palette: RAMPS.void, prio: 1, life: 2, layer: "back" });
+      g.fx.play("arcane/portal", { x, y: -40, palette: RAMPS.void, prio: 1, life: 2, layer: "back", bake: true });
       this.later(0.6, () => g.enemies.push(new Enemy(g, i === 1 ? "eye" : "moth", x, -50, { hpMul: 1.5 })));
     }
     sfx("portal");
@@ -868,14 +868,14 @@ class Oculus extends Boss {
   enterPhase2() {
     const g = this.g;
     this.order = ["beam", "hands", "hole", "starfall", "tendrils", "blast", "beam", "hex", "summon"];
-    this.skulls = g.fx.play("shadow/necro-skulls", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 1, life: 999, layer: "split", light: 0.55 });
+    this.skulls = g.fx.play("shadow/necro-skulls", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 1, life: 999, layer: "split", light: 0.52, bake: true });
     this.storm = g.fx.play("weather/storm", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 999, every: 3, light: 0.42, palette: ["#05020a", "#140628", "#2a0e4a", "#5a2a8a", "#a85ad8", "#e0a0ff", "#ffffff"] });
     this.handles.push(this.skulls, this.storm);
   }
   hole() {
     const g = this.g, x = this.x;
     this.hold(9);
-    g.fx.play("shadow/black-hole", { x, y: 20, palette: RAMPS.void, prio: 0, life: 3, layer: "back", light: 0.8 });
+    g.fx.play("shadow/black-hole", { x, y: 20, palette: RAMPS.void, prio: 0, life: 3, layer: "back", light: 0.65, bake: true });
     g.fx.play("scifi/tractor-beam", { x: g.hero.x, y: 0, palette: RAMPS.dangerVoid, prio: 1, life: 3, layer: "back", light: 0.6 });
     g.timers.push({ t: 3, update: (dt) => {
       const h = g.hero;

@@ -101,7 +101,7 @@ export const SKILLS = {
         };
         return orb;
       });
-      if (!g.fx.has("ball-lightning")) g.fx.play("lightning/ball-lightning", { follow: orb, layer: "front", prio: 1, tag: "ball-lightning", life: 99, palette: RAMPS.electric, light: 0.7 });
+      if (!g.fx.has("ball-lightning")) g.fx.play("lightning/ball-lightning", { follow: orb, layer: "split", prio: 1, tag: "ball-lightning", life: 99, palette: RAMPS.electric, light: 0.42, bake: true });
     },
   },
   inferno: {
@@ -135,7 +135,7 @@ export const SKILLS = {
       }
       if (lv >= 5) {
         const dir = h.facing, tor = { x: h.x + dir * 20, y: 0, facing: dir };
-        g.fx.play("fire/fire-tornado", { follow: tor, palette: RAMPS.fire, prio: 1, life: 2.6, light: 0.7, layer: "split" });
+        g.fx.play("fire/fire-tornado", { follow: tor, palette: RAMPS.fire, prio: 1, life: 2.6, light: 0.58, layer: "split", bake: true });
         g.timers.push({ t: 2.6, tick: 0, update(dt) {
           tor.x += dir * 90 * dt;
           if ((this.tick -= dt) <= 0) {
@@ -174,7 +174,7 @@ export const SKILLS = {
         const c = g.clusterPoint(140);
         if (c) {
           const vor = { x: c.x, y: 0 };
-          g.fx.play("ice/blizzard-vortex", { follow: vor, palette: RAMPS.frost, prio: 1, life: 2.6, layer: "split", light: 0.8 });
+          g.fx.play("ice/blizzard-vortex", { follow: vor, palette: RAMPS.frost, prio: 1, life: 2.6, layer: "split", light: 0.58, bake: true });
           g.timers.push({ t: 2.6, tick: 0, update(dt) {
             for (const e of g.enemies) if (!e.dead && !e.boss && Math.abs(e.x - vor.x) < 80) e.vx += Math.sign(vor.x - e.x) * 260 * dt;
             if ((this.tick -= dt) <= 0) {
@@ -264,7 +264,7 @@ export const SKILLS = {
         };
         return orb;
       });
-      if (!g.fx.has("arcane-orb")) g.fx.play("arcane/arcane-orb", { follow: orb, layer: "front", prio: 1, tag: "arcane-orb", life: 99, palette: RAMPS.arcane, light: 0.6 });
+      if (!g.fx.has("arcane-orb")) g.fx.play("arcane/arcane-orb", { follow: orb, layer: "back", prio: 1, tag: "arcane-orb", life: 99, palette: RAMPS.arcane, light: 0.36, bake: true });
     },
   },
   vortex: {
@@ -276,12 +276,12 @@ export const SKILLS = {
       if (!c) return false;
       const h = g.hero, hole = { x: c.x, y: -34 }, dur = 1.8 + lv * 0.2;
       // a void orb flies out and opens into the hole
-      const orb = new Projectile(g, { x: h.x, y: -30, vx: (c.x - h.x) / 0.35, vy: 0, fx: "shadow/void-orb", fxOpts: { palette: RAMPS.void, light: 0.6 }, center: true, r: 1, life: 0.35, hostile: false, onHit: () => {} });
+      const orb = new Projectile(g, { x: h.x, y: -30, vx: (c.x - h.x) / 0.35, vy: 0, fx: "shadow/void-orb", fxOpts: { palette: RAMPS.void, light: 0.55, bake: true }, center: true, r: 1, life: 0.35, hostile: false, onHit: () => {} });
       orb.update0 = orb.update;
       g.projectiles.push(orb);
       sfx("vortex", { pan: g.pan(c.x) });
       g.later(0.35, () => {
-        g.fx.play("shadow/black-hole", { x: hole.x, y: hole.y, center: true, palette: RAMPS.void, prio: 1, life: dur, light: 0.8, layer: "back" });
+        g.fx.play("shadow/black-hole", { x: hole.x, y: hole.y, center: true, palette: RAMPS.void, prio: 1, life: dur, light: 0.65, layer: "back", bake: true });
         g.timers.push({ t: dur, tick: 0, update(dt) {
           for (const e of g.enemies) {
             if (e.dead || e.boss) continue;
@@ -320,7 +320,7 @@ export const SKILLS = {
       g.aegisT = (g.aegisT ?? 0) - g.frameDt;
       if (!g.aegisReady && g.aegisT <= 0) {
         g.aegisReady = true;
-        g.aegisFx = g.fx.play("holy/divine-shield", { x: h.x, y: h.y, follow: h, palette: RAMPS.holy, layer: "split", prio: 1, life: 99, light: 0.45, radius: 23 });
+        g.aegisFx = g.fx.play("holy/divine-shield", { x: h.x, y: h.y, follow: h, palette: RAMPS.holy, layer: "split", prio: 1, life: 99, light: 0.34, radius: 22, bake: true });
         sfx("shield");
       }
     },
@@ -355,7 +355,7 @@ export const SKILLS = {
       const big = lv >= 5 && (run.casts = (run.casts ?? 0) + 1) % 3 === 0;
       targets.forEach((c, i) =>
         g.later(i * 0.35, () => {
-          g.fx.play("arcane/rune-circle", { x: c.x, y: 0, palette: RAMPS.danger, prio: 1, life: 0.9, layer: "ground", light: 0.6 });
+          g.fx.play("arcane/rune-circle", { x: c.x, y: 0, palette: RAMPS.danger, prio: 1, life: 0.9, layer: "ground", light: 0.5, bake: true });
           g.later(0.25, () => {
             g.fx.play("fire/meteor", { x: c.x, y: 0, palette: RAMPS.fire, prio: 0, life: 2.4, light: 1, layer: "split" });
             sfx("whoosh", { pan: g.pan(c.x) });
@@ -421,7 +421,7 @@ export const SKILLS = {
         };
         return cloud;
       });
-      if (!g.fx.has("storm-cloud")) g.fx.play("lightning/storm-cloud", { follow: cloud, tag: "storm-cloud", life: 99, layer: "back", prio: 1, light: 0.6, palette: RAMPS.volt });
+      if (!g.fx.has("storm-cloud")) g.fx.play("lightning/storm-cloud", { follow: cloud, tag: "storm-cloud", life: 99, layer: "back", prio: 1, light: 0.42, palette: RAMPS.volt, bake: true });
     },
   },
   holy: {
@@ -454,8 +454,8 @@ export const SKILLS = {
       if (lv < 5) return;
       const h = g.hero;
       g.skills.contribute("holy", "crit", 0.15);
-      if (!g.fx.has("halo")) g.fx.play("holy/halo", { follow: h, x: h.x, y: h.y, tag: "halo", life: 99, layer: "split", prio: 1, light: 0.7 });
-      if (!g.fx.has("blessing")) g.fx.play("holy/blessing", { follow: h, x: h.x, y: h.y, tag: "blessing", life: 99, layer: "back", prio: 2, light: 0.5 });
+      if (!g.fx.has("halo")) g.fx.play("holy/halo", { follow: h, x: h.x, y: h.y, tag: "halo", life: 99, layer: "split", prio: 1, light: 0.38, bake: true });
+      if (!g.fx.has("blessing")) g.fx.play("holy/blessing", { follow: h, x: h.x, y: h.y, tag: "blessing", life: 99, layer: "back", prio: 2, light: 0.3, bake: true });
     },
   },
   earth: {
@@ -509,7 +509,7 @@ export const SKILLS = {
     cast(g, lv) {
       const c = g.clusterPoint(170);
       if (!c) return false;
-      g.fx.play("nature/poison-cloud", { x: c.x, y: 0, palette: RAMPS.poison, prio: 1, life: 3, layer: "back", light: 0.6 });
+      g.fx.play("nature/poison-cloud", { x: c.x, y: 0, palette: RAMPS.poison, prio: 1, life: 3, layer: "back", light: 0.52, bake: true });
       g.timers.push({ t: 3, tick: 0, update(dt) {
         if ((this.tick -= dt) <= 0) {
           this.tick = 0.5;
@@ -538,7 +538,7 @@ export const SKILLS = {
       }
       if (lv >= 3 && g.rng() < 0.4) {
         const x = e.x;
-        g.fx.play("nature/toxic-puddle", { x, y: 0, palette: RAMPS.poison, prio: 2, life: 3, layer: "ground", light: 0.5 });
+        g.fx.play("nature/toxic-puddle", { x, y: 0, palette: RAMPS.poison, prio: 2, life: 3, layer: "ground", light: 0.45, bake: true });
         g.timers.push({ t: 3, tick: 0, update(dt) {
           if ((this.tick -= dt) <= 0) {
             this.tick = 0.5;

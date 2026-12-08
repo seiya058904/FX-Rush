@@ -27,24 +27,55 @@ const CAP = [34, 52, 64];
 const FX_LIGHT = 0.7;
 const PER_ID = [4, 6, 8];
 
-/** Lay one frame's pixels over another's (color over color respecting alpha, light added). */
-function blendInto(src, dst) {
-  const S = src.color, SL = src.light, D = dst.color, DL = dst.light, n = S.length;
-  for (let i = 0; i < n; i++) {
-    const c = S[i];
-    if (c) {
-      const a = c >>> 24;
-      if (a >= 250 || !D[i]) D[i] = c;
-      else {
-        const d = D[i], k = a / 255;
-        const r = (c & 255) * k + (d & 255) * (1 - k), g = ((c >>> 8) & 255) * k + ((d >>> 8) & 255) * (1 - k), b = ((c >>> 16) & 255) * k + ((d >>> 16) & 255) * (1 - k);
-        D[i] = ((Math.max(a, d >>> 24) << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255)) >>> 0;
+/** Compute tight non-empty bounds of an offscreen effect buffer so sparse weather blends skip empty sky. */
+function measureBBox(src) {
+  const S = src.color, SL = src.light, w = src.w, h = src.h;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      if (S[i] || (SL[i] & 0xffffff)) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
       }
     }
-    const l = SL[i];
-    if (l & 0xffffff) {
-      const d = DL[i];
-      DL[i] = ((255 << 24) | (Math.min(255, ((d >>> 16) & 255) + ((l >>> 16) & 255)) << 16) | (Math.min(255, ((d >>> 8) & 255) + ((l >>> 8) & 255)) << 8) | Math.min(255, (d & 255) + (l & 255))) >>> 0;
+  }
+  return x1 < 0 ? null : [x0, y0, x1, y1];
+}
+
+/** Lay one frame's pixels over another's inside bbox (integer alpha blend, additive light). */
+function blendInto(src, dst, bbox) {
+  if (!bbox) return;
+  const S = src.color, SL = src.light, D = dst.color, DL = dst.light, w = src.w;
+  const [x0, y0, x1, y1] = bbox;
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let x = x0; x <= x1; x++) {
+      const i = row + x;
+      const c = S[i], l = SL[i];
+      if (!c && !(l & 0xffffff)) continue;
+      if (c) {
+        const a = c >>> 24;
+        if (a >= 250 || !D[i]) D[i] = c;
+        else {
+          const d = D[i], ia = 255 - a;
+          const r = ((c & 255) * a + (d & 255) * ia) >> 8;
+          const g = (((c >>> 8) & 255) * a + ((d >>> 8) & 255) * ia) >> 8;
+          const b = (((c >>> 16) & 255) * a + ((d >>> 16) & 255) * ia) >> 8;
+          const da = d >>> 24;
+          D[i] = (((a > da ? a : da) << 24) | (b << 16) | (g << 8) | r) >>> 0;
+        }
+      }
+      if (l & 0xffffff) {
+        const d = DL[i];
+        const r = (d & 255) + (l & 255);
+        const g = ((d >>> 8) & 255) + ((l >>> 8) & 255);
+        const b = ((d >>> 16) & 255) + ((l >>> 16) & 255);
+        DL[i] = ((255 << 24) | ((b > 255 ? 255 : b) << 16) | ((g > 255 ? 255 : g) << 8) | (r > 255 ? 255 : r)) >>> 0;
+      }
     }
   }
 }
@@ -88,14 +119,22 @@ export class Director {
       const old = this.list.find((h) => h.prio >= 2 && !h.stopping);
       if (old) old.stop();
     }
-    // the same effect too many times at once: retire the oldest
-    const same = this.list.filter((h) => h.id === id && !h.stopping);
-    if (same.length >= (opts.maxSame ?? PER_ID[q])) same[0].stop();
-    if (!fxModule(id)) {
+    // the same effect too many times at once: retire the oldest without allocating a temporary array
+    let sameCount = 0, oldestSame = null;
+    for (let i = 0; i < this.list.length; i++) {
+      const item = this.list[i];
+      if (item.id === id && !item.stopping) {
+        if (!oldestSame) oldestSame = item;
+        sameCount++;
+      }
+    }
+    if (sameCount >= (opts.maxSame ?? PER_ID[q]) && oldestSame) oldestSame.stop();
+    const mod = fxModule(id);
+    if (!mod) {
       this.dropped++;
       return null;
     }
-    let { x = 0, y = 0, layer, life, speed, follow, dx = 0, dy = 0, vx, vy, screen, tag, onUpdate, maxSame, center, ...rest } = opts;
+    let { x = 0, y = 0, layer, life, speed, follow, dx = 0, dy = 0, vx, vy, screen, tag, onUpdate, maxSame, center, bake, ...rest } = opts;
     // center: put the effect's visual center (measured per effect) on the point, whatever its origin convention
     if (center) {
       const ox = -(info.fx ?? 0) * (rest.flip ? -1 : 1), oy = -(info.fy ?? 0);
@@ -106,25 +145,32 @@ export class Director {
     }
     // an option passed as undefined must not wipe out the effect's own default (palettes especially)
     for (const k in rest) if (rest[k] === undefined) delete rest[k];
-    if (!screen && info.cat !== "ui" && info.cat !== "transitions") rest.light = (rest.light ?? 1) * FX_LIGHT;
+    if (!screen && info.cat !== "ui" && info.cat !== "transitions") {
+      // Adaptive light density budget: keep single strikes brilliant while scaling secondary glows down in heavy crowds.
+      const crowdK = prio >= 1 && n > 24 ? Math.max(0.55, 1 - (n - 24) * 0.018) : 1;
+      rest.light = (rest.light ?? 1) * FX_LIGHT * crowdK;
+    }
     const o = { ...rest, x, y, seed: rest.seed ?? (this.seed = (this.seed * 1103515245 + 12345) & 0x7fffffff) % 9973 };
     const inst = makeFx(id, o);
     if (!inst) return null;
-    // bake: a pure loop with fixed options (scenery) is rendered once per frame index and blitted afterwards
+    const resolvedLayer = layer ?? (info.actor || id.startsWith("status/") ? "split" : "front");
+    // bake: pure loops with fixed options (scenery, pickups, passive auras) render once per frame index and blit fast
     let bank = null;
-    if (opts.bake && info.loop && !fxModule(id).create) {
-      const { x: _x, y: _y, seed: _s, bake: _b, ...look } = o;
-      bank = critterBank(`${id}|${JSON.stringify(look)}`, id, look);
+    if (bake && info.loop && !mod.create && !rest.actor && !rest.angle && !screen) {
+      const { x: _x, y: _y, seed: _s, light: _l, flip: _f, ...look } = o;
+      const splitBank = resolvedLayer === "split" && !!mod.drawBack;
+      bank = critterBank(`${id}|${splitBank ? "s" : "m"}|${JSON.stringify(look)}`, id, look, splitBank);
     }
-    const trim = info.loop ? Infinity : Math.min(info.duration, (TRIM[info.cat] ?? [3, 2.5, 2])[2 - q] ?? info.duration);
+    let trim = info.loop ? Infinity : Math.min(info.duration, (TRIM[info.cat] ?? [3, 2.5, 2])[2 - q] ?? info.duration);
+    if (!info.loop && prio >= 1 && n > 30) trim *= 0.8;
     const h = {
       id, inst, info, x, y, prio,
-      layer: layer ?? (info.actor || id.startsWith("status/") ? "split" : "front"),
+      layer: resolvedLayer,
       life: life ?? trim,
       speed: speed ?? 1,
       follow: follow ?? null,
       dx, dy, vx: vx ?? 0, vy: vy ?? 0,
-      screen: !!screen, tag, onUpdate, bank, fade: 1, every: opts.every ?? 0, tick: 0, buf: null, phase: bank ? (this.seed % 97) / 13 : 0,
+      screen: !!screen, tag, onUpdate, bank, fade: 1, every: opts.every ?? 0, tick: 0, buf: null, bbox: null, phase: bank ? (this.seed % 97) / 13 : 0,
       age: 0, alive: true, stopping: false,
       stop() {
         if (!this.stopping) {
@@ -149,29 +195,33 @@ export class Director {
   }
   /** dt: game time (0 during a hit-stop); rdt: real time, for screen-pinned effects (transitions). */
   update(dt, rdt) {
-    for (const h of this.list) {
+    let write = 0;
+    for (let i = 0; i < this.list.length; i++) {
+      const h = this.list[i];
       if (!h.alive) continue;
       const step = (h.screen ? rdt : dt) * h.speed;
-      if (step <= 0) continue;
-      if (h.follow) {
-        if (h.follow.dead && !h.stopping && h.follow.removed) h.stop();
-        h.x = h.follow.x + h.dx * (h.follow.facing < 0 && h.mirror ? -1 : 1);
-        h.y = h.follow.y + h.dy;
+      if (step > 0) {
+        if (h.follow) {
+          if (h.follow.dead && !h.stopping && h.follow.removed) h.stop();
+          h.x = h.follow.x + h.dx * (h.follow.facing < 0 && h.mirror ? -1 : 1);
+          h.y = h.follow.y + h.dy;
+        }
+        h.x += h.vx * step;
+        h.y += h.vy * step;
+        h.onUpdate?.(h, step);
+        h.age += step;
+        if (h.bank) {
+          if (!h.stopping && h.age >= h.life) h.stop();
+          if (h.stopping && (h.fade -= step / 0.3) <= 0) h.alive = false;
+        } else {
+          h.inst.update(step);
+          if (!h.stopping && h.age >= h.life) h.stop();
+          if (h.inst.done()) h.alive = false;
+        }
       }
-      h.x += h.vx * step;
-      h.y += h.vy * step;
-      h.onUpdate?.(h, step);
-      h.age += step;
-      if (h.bank) {
-        if (!h.stopping && h.age >= h.life) h.stop();
-        if (h.stopping && (h.fade -= step / 0.3) <= 0) h.alive = false;
-        continue;
-      }
-      h.inst.update(step);
-      if (!h.stopping && h.age >= h.life) h.stop();
-      if (h.inst.done()) h.alive = false;
+      if (h.alive) this.list[write++] = h;
     }
-    if (this.list.some((h) => !h.alive)) this.list = this.list.filter((h) => h.alive);
+    this.list.length = write;
   }
   /** Draw every effect of a layer into the frame. which: "back" | "front" (the halves of split effects). */
   draw(layer, which = null) {
@@ -198,17 +248,19 @@ export class Director {
       // cheap cull: skip effects whose whole canvas is off screen
       const info = h.info, reach = Math.max(info.ox, info.w - info.ox) + 16;
       if (!h.screen && !h.angle && Math.abs(o.x - (this.camX + W / 2)) > W / 2 + M + reach) continue;
-      if (h.bank) drawCritter(h.bank, h.age + h.phase, o.x, o.y, { flip: !!o.flip, alpha: h.fade, lightK: o.light ?? 1 });
+      if (h.bank) drawCritter(h.bank, h.age + h.phase, o.x, o.y, { flip: !!o.flip, alpha: h.fade, lightK: o.light ?? 1, part });
       else if (h.every > 1) {
-        // full-screen weather: redrawn every few frames into its own buffer, blended in every frame
+        // full-screen weather: redrawn every few frames into its own buffer, blended sparsely via bbox
         if (!h.buf) h.buf = createFrame(frame.w, frame.h, 0, 0);
         h.buf.ox = frame.ox;
         h.buf.oy = frame.oy;
-        if (h.tick++ % h.every === 0) {
+        const stepEvery = this.quality === 0 ? h.every + 1 : h.every;
+        if (h.tick++ % stepEvery === 0) {
           clearFrame(h.buf);
           h.inst.draw(h.buf, part);
+          h.bbox = measureBBox(h.buf);
         }
-        blendInto(h.buf, frame);
+        blendInto(h.buf, frame, h.bbox);
       }
       else h.inst.draw(frame, part);
     }

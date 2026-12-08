@@ -45,17 +45,21 @@ export function afflict(g, e, name, dur, o = {}) {
 function showStatus(g, e, name) {
   const look = LOOK[name];
   if (!look || e.statusFx.has(name)) return;
-  // budget: count afflicted monsters with a visible effect
-  let n = 0;
-  for (const m of g.enemies) n += m.statusFx.size ? 1 : 0;
+  // budget: count afflicted monsters with a visible effect; cap large clock dials (status/slowed) on trash mobs
+  let n = 0, slowCount = 0;
+  for (const m of g.enemies) {
+    if (m.statusFx.size) n++;
+    if (name === "slowed" && m.statusFx.has("slowed")) slowCount++;
+  }
   const cap = MAX_VISUAL[g.fx.quality];
+  if (name === "slowed" && !e.elite && !e.boss && slowCount >= 1) return;
   if (n >= cap && !e.elite && !e.boss && !look[2]) return;
   const ai = e.actorInfo;
   if (!ai) return;
   const [id, pal, hides, once] = look;
   const h = g.fx.play(id, {
     x: e.x + ai.footX * (e.facing < 0 ? -1 : 1), y: e.y + ai.footY, flip: e.facing < 0, actor: ai.actor, palette: pal ?? undefined,
-    follow: e, dx: ai.footX, dy: ai.footY, layer: "split", prio: e.elite || e.boss ? 1 : 2, life: once ? 3.6 : 99, light: 0.8,
+    follow: e, dx: ai.footX, dy: ai.footY, layer: "split", prio: e.elite || e.boss ? 1 : 2, life: once ? 3.6 : 99, light: e.elite || e.boss ? 0.65 : 0.52,
   });
   if (!h) return;
   h.mirror = true;

@@ -60,8 +60,8 @@ export const STAGES = [
       { id: "water/ripples", every: 330, off: 210, y: 6, layer: "ground", light: 0.4, prio: 3 },
     ],
     weather: [
-      { id: "weather/snow", opts: {}, layer: "back", light: 0.6 },
-      { id: "weather/fog", opts: { palette: ["#0a1020", "#142038", "#1e3050", "#30486e", "#4a6890", "#7a98c0", "#b8d0f0"] }, layer: "front", light: 0.4, quality: 2 },
+      { id: "weather/snow", opts: {}, layer: "back", light: 0.48, every: 4 },
+      { id: "weather/fog", opts: { palette: ["#060c18", "#0e182e", "#162642", "#243a5c", "#3a547a", "#5a78a0", "#8eaad0"] }, layer: "front", light: 0.22, quality: 2, every: 6 },
     ],
     transitionIn: "transitions/shatter-wipe",
   },

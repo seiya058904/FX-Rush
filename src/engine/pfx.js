@@ -93,7 +93,16 @@ export function makeFx(id, opts) {
 // ---- the game's frame: world space is placed into it by the camera
 export const frame = createFrame(FW, FH, 0, 0);
 export const image = new ImageData(FW, FH);
+const image32 = image.data?.buffer ? new Uint32Array(image.data.buffer) : null;
 export const bg32 = new Uint32Array(FW * FH);
+
+// Soft-knee light curve: keeps single-effect glows crisp and vivid while compressing extreme multi-effect
+// additive stacks so dense combat stays colorful and readable instead of clipping to solid white blobs.
+const LIGHT_KNEE = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  LIGHT_KNEE[i] = i <= 128 ? i : Math.min(220, Math.round(128 + (i - 128) * 0.62));
+}
+
 /** Camera: world x of the screen's left edge. */
 export function setCamera(camX) {
   frame.ox = Math.round(camX) - M;
@@ -111,6 +120,37 @@ export function dimBackground(k) {
   }
 }
 export function endFrame(lightK = 1) {
-  composite(frame, image.data, bg32, lightK);
+  if (!image32) return composite(frame, image.data, bg32, lightK);
+  const C = frame.color, L = frame.light, BG = bg32, OUT = image32, n = C.length;
+  const lk = Math.max(0, lightK);
+  for (let i = 0; i < n; i++) {
+    const c = C[i], l = L[i] & 0xffffff;
+    if (!c && !l) {
+      OUT[i] = BG[i];
+      continue;
+    }
+    let r, g, b;
+    const ca = c >>> 24;
+    if (ca === 255) {
+      r = c & 255; g = (c >>> 8) & 255; b = (c >>> 16) & 255;
+    } else if (ca === 0) {
+      const k = BG[i];
+      r = k & 255; g = (k >>> 8) & 255; b = (k >>> 16) & 255;
+    } else {
+      const k = BG[i], ia = 255 - ca;
+      r = ((c & 255) * ca + (k & 255) * ia) >> 8;
+      g = (((c >>> 8) & 255) * ca + ((k >>> 8) & 255) * ia) >> 8;
+      b = (((c >>> 16) & 255) * ca + ((k >>> 16) & 255) * ia) >> 8;
+    }
+    if (l) {
+      const lr = LIGHT_KNEE[l & 255] * lk;
+      const lg = LIGHT_KNEE[(l >>> 8) & 255] * lk;
+      const lb = LIGHT_KNEE[(l >>> 16) & 255] * lk;
+      r = r + lr > 255 ? 255 : (r + lr) | 0;
+      g = g + lg > 255 ? 255 : (g + lg) | 0;
+      b = b + lb > 255 ? 255 : (b + lb) | 0;
+    }
+    OUT[i] = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+  }
 }
 export { painterFor, clearFrame, createFrame };

@@ -389,7 +389,7 @@ document.addEventListener("visibilitychange", () => {
 const controls = createControls({ pause, pauseAction, result: resultsAction, choose: (i) => {
   if (state === "play" && !outro) game?.chooseCard(i);
 } });
-let last = performance.now(), acc = 0, fpsAcc = 0, fpsN = 0, slowFrames = 0, fastFrames = 0, frameMs = 16;
+let last = performance.now(), acc = 0, fpsAcc = 0, fpsN = 0, slowSec = 0, fastSec = 0, frameMs = 16;
 let loopErrors = 0;
 function frameLoop(now) {
   requestAnimationFrame(frameLoop);
@@ -463,20 +463,28 @@ function step(now) {
   if (showFps) {
     drawText(ctx, `${fps}fps ${frameMs.toFixed(1)}ms q${quality} fx${game?.fx.count ?? title.fx.count} e${game?.enemies.length ?? 0}`, 4, H - 26, { font: "mini", color: "#a0ffa0", outline: "#000" });
   }
-  // automatic quality: drop non-essential detail when frames run long, bring it back when they don't
-  frameMs = frameMs * 0.95 + (performance.now() - t0) * 0.05;
-  if (settings.quality === "auto" && state === "play" && game && game.stageT > 3 && !game.cards) {
-    if (frameMs > 11 || fps < 50) slowFrames++;
-    else slowFrames = Math.max(0, slowFrames - 1);
-    if (frameMs < 7 && fps >= 58) fastFrames++;
-    else fastFrames = 0;
-    if (slowFrames > 90 && quality > 0) {
+  // automatic quality: time-based downgrade reacts quickly even at 15 FPS under heavy CPU load, and recovers steadily
+  frameMs = frameMs * 0.92 + (performance.now() - t0) * 0.08;
+  if (settings.quality === "auto" && state === "play" && game && game.realTime > 1.5 && !game.cards) {
+    if (frameMs > 18 || fps < 38) {
+      slowSec += rdt * 2.5;
+      fastSec = 0;
+    } else if (frameMs > 11.5 || fps < 50) {
+      slowSec += rdt;
+      fastSec = 0;
+    } else {
+      slowSec = Math.max(0, slowSec - rdt * 0.8);
+      if (frameMs < 6.5 && fps >= 56) fastSec += rdt;
+      else fastSec = Math.max(0, fastSec - rdt * 0.5);
+    }
+    if (slowSec >= 1.6 && quality > 0) {
       quality--;
-      slowFrames = 0;
+      slowSec = 0;
+      fastSec = 0;
       if (game) game.fx.quality = quality;
-    } else if (fastFrames > 300 && quality < 2) {
+    } else if (fastSec >= 5.0 && quality < 2) {
       quality++;
-      fastFrames = 0;
+      fastSec = 0;
       if (game) game.fx.quality = quality;
     }
   }

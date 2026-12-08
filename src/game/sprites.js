@@ -10,11 +10,11 @@ import { addLight, mixc } from "./rig.js";
 const BAKE_FPS = 24;
 const banks = new Map();
 
-/** A sprite bank for one critter with fixed options (palette etc.). */
-export function critterBank(key, id, opts = {}) {
+/** A sprite bank for one critter or pure-loop effect with fixed options (palette etc.). */
+export function critterBank(key, id, opts = {}, split = false) {
   let b = banks.get(key);
   if (b) return b;
-  b = { key, id, opts, frames: [], mod: null, resolved: null, n: 0, actor: null, scratch: null };
+  b = { key, id, opts, split, frames: [], mod: null, resolved: null, n: 0, actor: null, scratch: null };
   banks.set(key, b);
   return b;
 }
@@ -32,18 +32,7 @@ function ensureMod(b) {
   return true;
 }
 
-function bake(b, i) {
-  const f = b.scratch, m = b.mod.meta, [ox, oy] = m.origin, t = (i / b.n) * m.duration;
-  clearFrame(f);
-  const p = painterFor(f).place(ox, oy, false, 0);
-  const o = b.resolved;
-  if (b.mod.drawBack) {
-    p.layer = "back";
-    b.mod.drawBack(p, t, o);
-  }
-  p.layer = "front";
-  b.mod.draw(p, t, o);
-  // crop to what was drawn
+function cropFrame(f, ox, oy) {
   let x0 = f.w, y0 = f.h, x1 = -1, y1 = -1;
   for (let y = 0; y < f.h; y++)
     for (let x = 0; x < f.w; x++) {
@@ -55,7 +44,7 @@ function bake(b, i) {
         if (y > y1) y1 = y;
       }
     }
-  if (x1 < 0) return (b.frames[i] = { w: 0, h: 0 });
+  if (x1 < 0) return { w: 0, h: 0 };
   const w = x1 - x0 + 1, h = y1 - y0 + 1, color = new Uint32Array(w * h), light = new Uint32Array(w * h);
   let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
   for (let y = 0; y < h; y++)
@@ -71,7 +60,34 @@ function bake(b, i) {
         if (ly > by1) by1 = ly;
       }
     }
-  return (b.frames[i] = { w, h, lx: x0 - ox, ly: y0 - oy, color, light, body: [bx0, by0, bx1, by1] });
+  return { w, h, lx: x0 - ox, ly: y0 - oy, color, light, body: [bx0, by0, bx1, by1] };
+}
+
+function bake(b, i) {
+  const f = b.scratch, m = b.mod.meta, [ox, oy] = m.origin, t = (i / b.n) * m.duration;
+  const o = b.resolved;
+  if (b.split && b.mod.drawBack) {
+    clearFrame(f);
+    const pb = painterFor(f).place(ox, oy, false, 0);
+    pb.layer = "back";
+    b.mod.drawBack(pb, t, o);
+    const back = cropFrame(f, ox, oy);
+    clearFrame(f);
+    const pf = painterFor(f).place(ox, oy, false, 0);
+    pf.layer = "front";
+    b.mod.draw(pf, t, o);
+    const front = cropFrame(f, ox, oy);
+    return (b.frames[i] = { split: true, back, front, w: Math.max(back.w, front.w), h: Math.max(back.h, front.h) });
+  }
+  clearFrame(f);
+  const p = painterFor(f).place(ox, oy, false, 0);
+  if (b.mod.drawBack) {
+    p.layer = "back";
+    b.mod.drawBack(p, t, o);
+  }
+  p.layer = "front";
+  b.mod.draw(p, t, o);
+  return (b.frames[i] = cropFrame(f, ox, oy));
 }
 
 export function bankFrame(b, t) {
@@ -81,15 +97,55 @@ export function bankFrame(b, t) {
 }
 
 /**
- * Blit a critter frame at world (x, y) (the critter's origin). opts: flip, sx, sy (squash, around the origin's
- * floor point), flash 0..1, tint [color, k], alpha, lightK, outline (color number for an elite rim).
+ * Blit a critter or baked pure-loop frame at world (x, y). opts: flip, sx, sy, flash 0..1, tint [color, k],
+ * alpha, lightK, pivotY, part ("back" | "front" for split banks).
  */
 export function drawCritter(b, t, x, y, opts = {}) {
-  const fr = bankFrame(b, t);
+  let fr = bankFrame(b, t);
   if (!fr || !fr.w) return fr;
+  if (fr.split) {
+    fr = opts.part === "back" ? fr.back : fr.front;
+    if (!fr || !fr.w) return fr;
+  }
   const { flip = false, sx = 1, sy = 1, flash = 0, tint = null, alpha = 1, lightK = 1, pivotY = 0 } = opts;
   const C = frame.color, L = frame.light, FWd = frame.w, FHd = frame.h;
   const X = Math.round(x) - frame.ox, Y = Math.round(y) - frame.oy;
+  // Fast integer path when unscaled and untinted (decor, pickups, passive auras, idle monsters)
+  if (sx === 1 && sy === 1 && flash === 0 && !tint) {
+    const fw = fr.w, fh = fr.h, fc = fr.color, fl = fr.light, lx0 = fr.lx, ly0 = fr.ly;
+    const lk = lightK * alpha;
+    for (let ly = 0; ly < fh; ly++) {
+      const py = Y + ly0 + ly;
+      if (py < 0 || py >= FHd) continue;
+      const srcRow = ly * fw, dstRow = py * FWd;
+      for (let lx = 0; lx < fw; lx++) {
+        const s = srcRow + lx;
+        const c = fc[s], l = fl[s];
+        if (!c && !(l & 0xffffff)) continue;
+        const px = flip ? X - (lx0 + lx) - 1 : X + lx0 + lx;
+        if (px < 0 || px >= FWd) continue;
+        const j = dstRow + px;
+        if (c) {
+          if (alpha < 1 && ((px * 7 + py * 13) & 15) / 16 >= alpha) continue;
+          const a = c >>> 24;
+          if (a >= 250) C[j] = c;
+          else {
+            const d = C[j];
+            if (!d) C[j] = c;
+            else {
+              const ia = 255 - a;
+              const r = ((c & 255) * a + (d & 255) * ia) >> 8;
+              const g = (((c >>> 8) & 255) * a + ((d >>> 8) & 255) * ia) >> 8;
+              const bl = (((c >>> 16) & 255) * a + ((d >>> 16) & 255) * ia) >> 8;
+              C[j] = (((a > (d >>> 24) ? a : d >>> 24) << 24) | (bl << 16) | (g << 8) | r) >>> 0;
+            }
+          }
+        }
+        if (l & 0xffffff) addLight(L, j, l, lk);
+      }
+    }
+    return fr;
+  }
   // destination box
   const lx0 = fr.lx, lx1 = fr.lx + fr.w, ly0 = fr.ly, ly1 = fr.ly + fr.h;
   const dx0 = Math.floor(Math.min(lx0 * sx, lx1 * sx)), dx1 = Math.ceil(Math.max(lx0 * sx, lx1 * sx));

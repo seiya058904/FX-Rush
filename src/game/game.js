@@ -331,11 +331,17 @@ export class Game {
       m.t = Math.min(m.t, 0.12);
       return;
     }
-    // stack fresh numbers upward when they start near one another
-    const near = this.floats.filter((f) => (f.kind === "dmg" || f.kind === "crit") && f.t < 0.4 && Math.abs(f.x - x) < 14).length;
+    // stack fresh numbers upward when they start near one another (no temporary filter arrays)
+    let near = 0, numCount = 0, firstNumIdx = -1;
+    for (let i = 0; i < this.floats.length; i++) {
+      const f = this.floats[i];
+      if (f.kind !== "dmg" && f.kind !== "crit") continue;
+      if (firstNumIdx < 0) firstNumIdx = i;
+      numCount++;
+      if (f.t < 0.4 && Math.abs(f.x - x) < 14) near++;
+    }
     this.floats.push({ text: String(dmg), n: dmg, src: e, x: x + (this.rng() - 0.5) * 6, y: y - near * 7, t: 0, kind, el });
-    const nums = this.floats.filter((f) => f.kind === "dmg" || f.kind === "crit");
-    if (nums.length > 6) this.floats.splice(this.floats.indexOf(nums[0]), 1);
+    if (numCount >= 6 && firstNumIdx >= 0) this.floats.splice(firstNumIdx, 1);
   }
   /** Slow the hero (frost breath, curses): half speed, and PixelFX's slowed clock behind his head. */
   slowHero(t) {
@@ -883,7 +889,7 @@ export class Game {
     const px = portal ? h.x + side * (70 + this.rng() * 60) : side > 0 ? this.camX + W + 24 : this.camX - 24;
     if (portal) {
       const id = this.stageIndex === 2 ? "arcane/portal" : "spawn/spawn-portal";
-      this.fx.play(id, { x: px, y: id === "arcane/portal" ? -20 : 0, palette: this.theme.danger, prio: 1, life: 2.2, layer: "back", light: 0.8 });
+      this.fx.play(id, { x: px, y: id === "arcane/portal" ? -20 : 0, palette: this.theme.danger, prio: 1, life: 2.2, layer: "back", light: 0.72, bake: id === "arcane/portal" });
       sfx("spawn", { pan: this.pan(px) });
     }
     const type = pickType();
@@ -1094,7 +1100,7 @@ export class Game {
       for (const w of st.weather) {
         if ((w.quality ?? 0) > q) continue;
         const info = FX[w.id];
-        const h = this.fx.play(w.id, { x: info.ox, y: info.oy, screen: true, layer: w.layer, prio: 3, life: 9999, light: w.light, every: 4, ...w.opts });
+        const h = this.fx.play(w.id, { x: info.ox, y: info.oy, screen: true, layer: w.layer, prio: 3, life: 9999, light: w.light, every: w.every ?? 4, ...w.opts });
         if (h) this.weatherFx.push(h);
       }
     }
@@ -1109,8 +1115,15 @@ export class Game {
       if (this.banner.t > this.banner.dur) this.banner = null;
     }
     if (this.screenFlash && (this.screenFlash.t -= rdt) <= 0) this.screenFlash = null;
-    for (const f of this.floats) f.t += rdt;
-    this.floats = this.floats.filter((f) => f.t < 0.9);
+    {
+      let w = 0;
+      for (let i = 0; i < this.floats.length; i++) {
+        const f = this.floats[i];
+        f.t += rdt;
+        if (f.t < 0.9) this.floats[w++] = f;
+      }
+      this.floats.length = w;
+    }
     if (this.shakeT > 0) this.shakeT -= rdt;
     if (this.mode === "over") {
       // the celebration (confetti, fireworks) keeps going behind the results
@@ -1148,21 +1161,31 @@ export class Game {
     this.rushMode = Math.max(0, this.rushMode - dt);
     h.slowT = Math.max(0, h.slowT - dt);
 
-    // timers
-    for (const t of this.timers) {
-      if (t.done) continue;
-      if (t.once) {
-        if ((t.t -= dt) <= 0) {
-          t.done = true;
-          t.fn();
+    // timers (in-place compact to avoid per-frame array allocations)
+    {
+      let w = 0;
+      for (let i = 0; i < this.timers.length; i++) {
+        const t = this.timers[i];
+        if (!t.done) {
+          if (t.once) {
+            if ((t.t -= dt) <= 0) {
+              t.done = true;
+              t.fn();
+            }
+          } else {
+            if (t.update(dt) === true) t.done = true;
+            if ((t.t -= dt) <= 0) t.done = true;
+          }
         }
-      } else {
-        if (t.update(dt) === true) t.done = true;
-        if ((t.t -= dt) <= 0) t.done = true;
+        if (!t.done) this.timers[w++] = t;
       }
+      this.timers.length = w;
     }
-    this.timers = this.timers.filter((t) => !t.done);
-    if (this.dangers.length) this.dangers = this.dangers.filter((d) => d.until > this.time);
+    if (this.dangers.length) {
+      let w = 0;
+      for (let i = 0; i < this.dangers.length; i++) if (this.dangers[i].until > this.time) this.dangers[w++] = this.dangers[i];
+      this.dangers.length = w;
+    }
 
     this.updateStage(dt);
     if (h.introT > 0) h.introT -= dt;
@@ -1188,10 +1211,21 @@ export class Game {
       updateStatus(this, e, dt);
     }
     this.separate();
-    if (this.enemies.some((e) => e.removed)) this.enemies = this.enemies.filter((e) => !e.removed);
+    {
+      let w = 0;
+      for (let i = 0; i < this.enemies.length; i++) if (!this.enemies[i].removed) this.enemies[w++] = this.enemies[i];
+      this.enemies.length = w;
+    }
     updateProjectiles(this, dt);
-    for (const p of this.pickups) p.update(dt);
-    if (this.pickups.some((p) => p.dead)) this.pickups = this.pickups.filter((p) => !p.dead);
+    {
+      let w = 0;
+      for (let i = 0; i < this.pickups.length; i++) {
+        const p = this.pickups[i];
+        p.update(dt);
+        if (!p.dead) this.pickups[w++] = p;
+      }
+      this.pickups.length = w;
+    }
     this.combo.update(dt);
     musicIntensity(this.phase === "boss" ? 1 : 0.4 + Math.min(0.6, this.enemies.length / 25));
 

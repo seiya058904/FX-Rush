@@ -405,7 +405,7 @@ export function drawBackground(S, camX, t, dt, quality = 2) {
     }
     if (skyInst) {
       skyAcc += dt;
-      if (skyAcc >= (quality > 1 ? 0.08 : quality > 0 ? 0.12 : 0.2) || skyTick) {
+      if (skyAcc >= (quality > 1 ? 0.1 : quality > 0 ? 0.16 : 0.24) || skyTick) {
         skyInst.update(skyAcc);
         skyAcc = 0;
         skyTick = 0;
@@ -429,32 +429,39 @@ export function resetSky() {
 
 function blit(L, camX) {
   if (!L) return;
-  const off = Math.floor(camX * L.parallax) - M;
+  const lw = L.w, data = L.data;
+  const off0 = (((Math.floor(camX * L.parallax) - M) % lw) + lw) % lw;
   for (let y = 0; y < L.h; y++) {
     const fy = L.y0 + y + M;
     if (fy < 0 || fy >= FH) continue;
-    const row = y * L.w, frow = fy * FW;
+    const row = y * lw, frow = fy * FW;
+    let sx = off0;
     for (let x = 0; x < FW; x++) {
-      const v = L.data[row + ((((x + off) % L.w) + L.w) % L.w)];
+      const v = data[row + sx];
       if (v) bg32[frow + x] = v;
+      if (++sx === lw) sx = 0;
     }
   }
 }
 function blitFloor(S, camX, t) {
-  const L = S.floor, G = S.floorGlow, off = Math.floor(camX) - M;
+  const L = S.floor, G = S.floorGlow, lw = L.w, data = L.data, mask = G.mask;
+  const rawOff = Math.floor(camX) - M;
+  const off0 = ((rawOff % lw) + lw) % lw;
   for (let y = 0; y < L.h; y++) {
     const fy = L.y0 + y + M;
     if (fy < 0 || fy >= FH) continue;
-    const row = y * L.w, frow = fy * FW;
+    const row = y * lw, frow = fy * FW;
+    let sx = off0;
     for (let x = 0; x < FW; x++) {
-      const sx = (((x + off) % L.w) + L.w) % L.w, v = L.data[row + sx], g = G.mask[row + sx];
+      const g = mask[row + sx];
       if (g > 0) {
         let k;
         if (G.twinkle) k = Math.max(0, Math.sin(t * G.speed + sx * 0.7 + y * 3.1)) ** 6;
-        else if (G.wave) k = 0.25 + 0.75 * Math.max(0, Math.sin(t * G.speed - (x + off) * 0.03)) ** 3;
+        else if (G.wave) k = 0.25 + 0.75 * Math.max(0, Math.sin(t * G.speed - (x + rawOff) * 0.03)) ** 3;
         else k = (0.55 + 0.45 * Math.sin(t * G.speed + sx * 0.05)) * g;
         bg32[frow + x] = lerpC(G.cool, G.hot, Math.min(1, k));
-      } else bg32[frow + x] = v;
+      } else bg32[frow + x] = data[row + sx];
+      if (++sx === lw) sx = 0;
     }
   }
 }
@@ -480,14 +487,17 @@ function ambient(S, camX, t, dt, quality) {
 export function drawForeground(S, camX, quality = 2) {
   const L = S.fore;
   if (!L || quality === 0) return;
-  const off = Math.floor(camX * L.parallax) - M, C = frame.color;
+  const lw = L.w, data = L.data, C = frame.color;
+  const off0 = (((Math.floor(camX * L.parallax) - M) % lw) + lw) % lw;
   for (let y = 0; y < L.h; y++) {
     const fy = L.y0 + y + M;
     if (fy < 0 || fy >= FH) continue;
-    const row = y * L.w, frow = fy * FW;
+    const row = y * lw, frow = fy * FW;
+    let sx = off0;
     for (let x = 0; x < FW; x++) {
-      const v = L.data[row + ((((x + off) % L.w) + L.w) % L.w)];
+      const v = data[row + sx];
       if (v) C[frow + x] = v;
+      if (++sx === lw) sx = 0;
     }
   }
 }
