@@ -22,7 +22,15 @@ const failed = new Map();
 
 // FX Rush's own effects, written to the PixelFX contract (not counted as library coverage)
 import * as chainBolt from "../fx/custom/chain-bolt.js";
-const CUSTOM = { "fxrush/chain-bolt": chainBolt };
+import * as weaponConjure from "../fx/custom/weapon-conjure.js";
+import * as bossTelegraph from "../fx/custom/boss-telegraph.js";
+import * as heroDash from "../fx/custom/hero-dash.js";
+const CUSTOM = {
+  "fxrush/chain-bolt": chainBolt,
+  "fxrush/weapon-conjure": weaponConjure,
+  "fxrush/boss-telegraph": bossTelegraph,
+  "fxrush/hero-dash": heroDash,
+};
 for (const [id, m] of Object.entries(CUSTOM)) {
   mods.set(id, m);
   const me = m.meta;

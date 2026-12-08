@@ -588,7 +588,7 @@ export class Game {
   beginLevelUp() {
     this.pendingLevels--;
     const h = this.hero;
-    this.fx.play("ui/level-up", { x: h.x, y: h.y, follow: h, prio: 0, layer: "split", life: 1.8, speed: 1.3, palette: RAMPS.gold });
+    this.fx.play("ui/level-up", { x: h.x, y: h.y, follow: h, tag: "level-up", prio: 0, layer: "split", life: 1.0, speed: 1.5, light: 0.75, palette: RAMPS.gold });
     h.maxHp += 6;
     h.stats.armor = Math.min(0.35, h.stats.armor + 0.015);
     h.heal(h.maxHp * 0.1, true);
@@ -597,6 +597,7 @@ export class Game {
     this.later(0.25, () => this.openCards());
   }
   openCards() {
+    this.fx.stopTag("level-up");
     const opts = this.offerCards();
     this.cards = { list: opts, t: 0, hover: -1, chosen: -1 };
     this.onCardsChanged?.();
@@ -1055,15 +1056,16 @@ export class Game {
     this.phase = "boss";
     this.bossStart = this.time;
     const h = this.hero;
-    const bx = h.x + 140;
-    this.arena = [h.x - 140, h.x + 220];
+    const bx = h.x + 114;
+    this.arena = [h.x - 120, h.x + 206];
     this.vacuum = true;
     this.later(1, () => (this.vacuum = false));
     // the crowd scatters
     for (const e of this.enemies) if (!e.dead && !e.elite) kill(this, e, { el: "shadow" });
     this.boss = makeBoss(this, this.stage.boss, bx);
     this.enemies.push(this.boss);
-    this.banner = { title: "WARNING", sub: this.boss.title, t: 0, dur: 2.4, danger: true };
+    // Two-beat boss entrance: WARNING sweeps cleanly first, then the boss countdown FIGHT! takes center stage.
+    this.banner = { title: "WARNING", sub: this.boss.title, t: 0, dur: 1.15, danger: true };
     sfx("roar");
     playMusic("boss");
   }

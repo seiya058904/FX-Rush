@@ -108,10 +108,17 @@ class Boss {
     for (const hh of this.handles ?? []) hh?.stop?.();
     this.onDie?.();
   }
-  /** A red sigil on the floor: something will land here. */
+  /** A high-readability danger zone on the floor: something will land here. */
   warnAt(x, t = 0.9, pal, r = 28) {
+    const p = pal ?? this.g.theme.danger;
     this.g.danger(x - r, x + r, t, 0.3);
-    this.g.fx.play("arcane/rune-circle", { x, y: 0, palette: pal ?? this.g.theme.danger, prio: 0, life: t, layer: "ground", light: 0.8 });
+    this.g.fx.play("arcane/rune-circle", { x, y: 0, palette: p, prio: 1, life: t, layer: "ground", light: 0.42 });
+    this.g.fx.play("fxrush/boss-telegraph", { x, y: 0, palette: p, radius: r, dur: t, kind: "area", prio: 0, layer: "ground", life: t + 0.05 });
+  }
+  /** A low jumpable shockwave lane along the floor. */
+  warnWave(x, t = 0.9, pal, r = 120) {
+    const p = pal ?? this.g.theme.danger;
+    this.g.fx.play("fxrush/boss-telegraph", { x, y: 0, palette: p, radius: r, dur: t, kind: "jump", prio: 0, layer: "ground", life: t + 0.05 });
   }
 }
 
@@ -172,7 +179,9 @@ class Colossus extends Boss {
     if (!this.introFx) {
       this.introFx = true;
       this.g.fx.play("spawn/summon-rise", { x: this.x, y: 0, prio: 0, layer: "split", speed: 1.5, life: 2.4 });
-      this.g.fx.play("ui/countdown", { x: 160, y: 70, screen: true, from: 2, word: "FIGHT!", prio: 0, layer: "top", life: 2.4, speed: 1.15, palette: RAMPS.dangerHot });
+      this.later(1.15, () => {
+        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerHot });
+      });
     }
     if (Math.random() < 0.3) this.g.shake(1.5, 0.1);
   }
@@ -217,7 +226,8 @@ class Colossus extends Boss {
     this.eye = 1;
     sfx("warn");
     const hx = this.x + f * 42;
-    this.warnAt(hx, 1);
+    this.warnAt(hx, 1, RAMPS.dangerHot, 32);
+    this.warnWave(hx, 0.98, RAMPS.dangerHot, 126);
     g.danger(hx - 150, hx + 150, 0.98, 0.45, "jump");
     this.later(0.85, () => {
       this.fast = true;
@@ -374,47 +384,64 @@ class Colossus extends Boss {
     });
   }
   drawBody(p, t, fl) {
-    const a = this.arms, lift = this.lift, bob = Math.round(Math.sin(t * 2) * 1.2) + lift;
-    const crack = 0.7 + this.eye * 0.6 + (this.phase2 ? 0.4 : 0) + (this.dead ? this.dying : 0);
+    const a = this.arms, lift = this.lift;
+    const tremble = this.dead ? (Math.floor(t * 48) & 1 ? 1.5 : -1.5) : 0;
+    const bob = Math.round(Math.sin(t * (this.phase2 ? 3.2 : 2)) * (this.phase2 ? 1.6 : 1.2)) + lift;
+    const crack = 0.7 + this.eye * 0.7 + (this.phase2 ? 0.55 : 0) + (this.dead ? this.dying * 1.4 : 0);
     const o = { crack, t, flash: fl };
     // back arm
-    const sb = [-22, -58 + bob], eb = [lerp(sb[0], a.b[0], 0.5) - 6, lerp(sb[1], a.b[1], 0.5) + 2];
+    const sb = [-22 + tremble, -58 + bob], eb = [lerp(sb[0], a.b[0], 0.5) - 6, lerp(sb[1], a.b[1], 0.5) + 2];
     limb(p, sb[0], sb[1], eb[0], eb[1], 16, 13, BASALT, { crack: crack * 0.6, flash: fl });
-    limb(p, eb[0], eb[1], a.b[0], a.b[1] + bob, 13, 12, BASALT, { crack: crack * 0.6, flash: fl });
-    rock(p, a.b[0], a.b[1] + bob, 10, 9, { ...BASALT, base: BASALT.mid }, { ...o, seed: 4 });
+    limb(p, eb[0], eb[1], a.b[0] + tremble, a.b[1] + bob, 13, 12, BASALT, { crack: crack * 0.6, flash: fl });
+    rock(p, a.b[0] + tremble, a.b[1] + bob, 10, 9, { ...BASALT, base: BASALT.mid }, { ...o, seed: 4 });
     // legs
-    limb(p, -12, -26 + bob, -15, -2, 17, 15, BASALT, { crack: crack * 0.5, flash: fl });
-    limb(p, 12, -26 + bob, 15, -2, 17, 15, BASALT, { crack: crack * 0.5, flash: fl });
+    limb(p, -12 + tremble, -26 + bob, -15, -2, 17, 15, BASALT, { crack: crack * 0.5, flash: fl });
+    limb(p, 12 + tremble, -26 + bob, 15, -2, 17, 15, BASALT, { crack: crack * 0.5, flash: fl });
     rock(p, -15, -3, 11, 4, BASALT, { flash: fl });
     rock(p, 16, -3, 11, 4, BASALT, { flash: fl });
-    // torso
-    rock(p, 0, -46 + bob, 28, 25, BASALT, { ...o, seed: 1 });
-    rock(p, -21, -60 + bob, 12, 10, BASALT, { ...o, seed: 2 });
-    rock(p, 22, -61 + bob, 13, 11, BASALT, { ...o, seed: 3 });
-    // molten heart
-    const pulse = 0.5 + 0.5 * Math.sin(t * 4);
-    p.circle(2, -46 + bob, 5 + pulse, (d) => (d < 0.4 ? C("#ffffff") : d < 0.75 ? C("#ffe27a") : C("#ff7a2a")));
-    p.glow(2, -46 + bob, 26, C("#ff6a1a"), 0.5 + pulse * 0.3);
-    // head and horns
+    // torso & reinforced shoulder pauldrons
+    rock(p, tremble, -46 + bob, 28, 25, BASALT, { ...o, seed: 1 });
+    rock(p, -21 + tremble, -60 + bob, 13, 11, BASALT, { ...o, seed: 2 });
+    rock(p, 22 + tremble, -61 + bob, 14, 12, BASALT, { ...o, seed: 3 });
+    // phase 2 shoulder vents: incandescent magma jets rising off both shoulders
+    if (this.phase2 && !this.dead) {
+      for (const sx of [-23, 24]) {
+        const vp = 0.55 + 0.45 * Math.sin(t * 9 + sx);
+        p.poly([[sx - 3 + tremble, -68 + bob], [sx + 3 + tremble, -68 + bob], [sx + tremble + Math.sin(t * 14 + sx) * 2, -77 - vp * 6 + bob]], C("#ff8a2a"), 0.85);
+        p.px(sx + tremble, -72 + bob, C("#fff4c0"));
+        p.glow(sx + tremble, -72 + bob, 14, C("#ff6a1a"), 0.45 * vp);
+      }
+    }
+    // molten heart (expands & turns white-hot in phase 2 / death collapse)
+    const pulse = 0.5 + 0.5 * Math.sin(t * (this.phase2 ? 7 : 4));
+    const coreR = (this.phase2 ? 6.5 : 5) + pulse * (this.phase2 ? 1.8 : 1) + (this.dead ? Math.min(5, this.dying * 4) : 0);
+    p.circle(2 + tremble, -46 + bob, coreR, (d) => (d < (this.phase2 ? 0.52 : 0.4) ? C("#ffffff") : d < 0.78 ? C("#ffe27a") : C("#ff7a2a")));
+    p.glow(2 + tremble, -46 + bob, 26 + (this.phase2 ? 8 : 0), C("#ff6a1a"), 0.5 + pulse * 0.32 + (this.phase2 ? 0.2 : 0));
+    // head and horns (horn tips glow molten in phase 2)
     const hy = -76 + bob;
-    p.poly([[-9, hy - 2], [-15, hy - 13], [-12, hy - 16], [-5, hy - 6]], (x, y) => (y < hy - 12 ? C("#d8c8a8") : C("#7a6a5a")));
-    p.poly([[9, hy - 2], [17, hy - 14], [14, hy - 17], [5, hy - 6]], (x, y) => (y < hy - 12 ? C("#d8c8a8") : C("#8a7a6a")));
-    rock(p, 1, hy, 11, 9, BASALT, { ...o, seed: 6 });
+    const hornTip = this.phase2 ? C("#ffb84a") : C("#d8c8a8");
+    const hornBase = this.phase2 ? C("#9a3a1c") : C("#7a6a5a");
+    p.poly([[-9 + tremble, hy - 2], [-16 + tremble, hy - 14], [-12 + tremble, hy - 17], [-5 + tremble, hy - 6]], (x, y) => (y < hy - 12 ? hornTip : hornBase));
+    p.poly([[9 + tremble, hy - 2], [18 + tremble, hy - 15], [14 + tremble, hy - 18], [5 + tremble, hy - 6]], (x, y) => (y < hy - 12 ? hornTip : hornBase));
+    rock(p, 1 + tremble, hy, 11, 9, BASALT, { ...o, seed: 6 });
     // eyes and mouth
-    const ec = this.eye > 0.3 ? C("#ffffff") : C("#ffd060");
-    p.rect(3, hy - 2, 3, 1, ec);
-    p.rect(8, hy - 2, 2, 1, ec);
-    p.glow(6, hy - 2, 10 + this.eye * 8, C("#ff8a2a"), 0.7 + this.eye * 0.5);
-    if (this.mouth > 0) {
-      p.rect(3, hy + 3, 8, 2, C("#ffe27a"));
-      p.glow(8, hy + 4, 14, C("#ff6a1a"), 0.8);
+    const ec = this.eye > 0.3 || this.phase2 ? C("#ffffff") : C("#ffd060");
+    p.rect(3 + tremble, hy - 2, 3, 1, ec);
+    p.rect(8 + tremble, hy - 2, 2, 1, ec);
+    p.glow(6 + tremble, hy - 2, 10 + this.eye * 9, this.phase2 ? C("#ff4a1a") : C("#ff8a2a"), 0.7 + this.eye * 0.55);
+    if (this.mouth > 0 || this.phase2) {
+      p.rect(3 + tremble, hy + 3, 8, this.mouth > 0 ? 2 : 1, this.mouth > 0 ? C("#fff4c0") : C("#ff7a2a"));
+      if (this.mouth > 0) p.glow(8 + tremble, hy + 4, 15, C("#ff6a1a"), 0.85);
     }
     // front arm
-    const sf = [22, -60 + bob], ef = [lerp(sf[0], a.f[0], 0.5) + 6, lerp(sf[1], a.f[1], 0.5) + 2];
+    const sf = [22 + tremble, -60 + bob], ef = [lerp(sf[0], a.f[0], 0.5) + 6, lerp(sf[1], a.f[1], 0.5) + 2];
     limb(p, sf[0], sf[1], ef[0], ef[1], 18, 15, BASALT, { crack, flash: fl });
-    limb(p, ef[0], ef[1], a.f[0], a.f[1] + bob, 15, 14, BASALT, { crack, flash: fl });
-    rock(p, a.f[0], a.f[1] + bob, 12, 11, BASALT, { ...o, seed: 5 });
-    if (this.eye > 0.5 && this.state === "attack") p.glow(a.f[0], a.f[1] + bob, 18, C("#ff2a10"), 0.5);
+    limb(p, ef[0], ef[1], a.f[0] + tremble, a.f[1] + bob, 15, 14, BASALT, { crack, flash: fl });
+    rock(p, a.f[0] + tremble, a.f[1] + bob, 12, 11, BASALT, { ...o, seed: 5 });
+    if ((this.eye > 0.4 || this.fast) && this.state === "attack") {
+      p.glow(a.f[0] + tremble, a.f[1] + bob, 20, C("#ff5018"), 0.6);
+      p.circle(a.f[0] + tremble, a.f[1] + bob, 4, C("#ffe27a"), 0.7);
+    }
   }
   draw() {
     if (this.removed) return;
@@ -442,8 +469,10 @@ class Glacier extends Boss {
     if (!this.introFx) {
       this.introFx = true;
       this.g.fx.play("ice/freeze", { x: this.x, y: 0, actor: rigActor(SKINS.frost).actor, palette: RAMPS.frost, prio: 0, life: 2.4, speed: 1.6, layer: "split" });
-      this.g.fx.play("ui/countdown", { x: 160, y: 70, screen: true, from: 2, word: "FIGHT!", prio: 0, layer: "top", life: 2.4, speed: 1.15, palette: RAMPS.frost });
-      this.g.fx.play("weather/god-rays", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 6, palette: ["#04060e", "#0a1830", "#14305a", "#2a5a8a", "#5a9ac8", "#a8dcf0", "#e8faff", "#ffffff"], light: 0.5 });
+      this.later(1.15, () => {
+        this.g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.frost });
+      });
+      this.g.fx.play("weather/god-rays", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 6, every: 3, palette: ["#04060e", "#0a1830", "#14305a", "#2a5a8a", "#5a9ac8", "#a8dcf0", "#e8faff", "#ffffff"], light: 0.38 });
     }
     this.float = u;
   }
@@ -480,6 +509,7 @@ class Glacier extends Boss {
     this.target.f = [30, -96];
     this.glow = 1;
     sfx("warn");
+    this.warnWave(this.x + f * 96, 0.62, RAMPS.dangerCold, 88);
     this.later(0.6, () => {
       this.target.f = [40, -18];
       const x0 = this.x + f * 26;
@@ -585,7 +615,7 @@ class Glacier extends Boss {
   enterPhase2() {
     const g = this.g;
     this.order = ["icicles", "spikes", "vortex", "breath", "wave", "orb", "jet"];
-    this.blizzard = g.fx.play("weather/blizzard", { x: 160, y: 170, screen: true, layer: "front", prio: 1, life: 999, light: 0.5 });
+    this.blizzard = g.fx.play("weather/blizzard", { x: 160, y: 170, screen: true, layer: "front", prio: 1, life: 999, every: 3, light: 0.38 });
     this.handles = [this.blizzard];
   }
   vortex() {
@@ -632,29 +662,57 @@ class Glacier extends Boss {
     p.glow(cx, cy, s * 1.8, C("#58b4ec"), 0.25 + glow * 0.4);
   }
   drawBody(p, t, fl) {
-    const by = -62 + Math.sin(t * 1.4) * 3 + (1 - this.float) * 40;
+    const tremble = this.dead ? (Math.floor(t * 48) & 1 ? 1.5 : -1.5) : 0;
+    const by = -62 + Math.sin(t * (this.phase2 ? 2.2 : 1.4)) * 3.5 + (1 - this.float) * 40;
     const glow = this.glow + (this.phase2 ? 0.5 : 0);
     // mist under it
-    p.ellipse(0, -2, 26, 4, C("#9cc0e0"), 0.35);
-    // back hand
-    this.crystal(p, this.hands.b[0], this.hands.b[1] + by + 62, 8, fl * 0.6, glow * 0.5);
-    // crown of icicles
-    for (let i = -2; i <= 2; i++) {
-      const x = i * 7, h = 14 + (2 - Math.abs(i)) * 7;
-      p.poly([[x - 3, by - 26], [x + 3, by - 26], [x + Math.sign(i) * 2, by - 26 - h]], (xx) => (xx < x ? ICE.hi : ICE.mid));
+    p.ellipse(0, -2, 28, 4, C("#6ca8dc"), 0.35);
+    // orbiting crystal shards: back half behind the body
+    const orbitR = this.dead ? Math.max(8, 36 * (1 - this.dying * 0.7)) : this.glow > 0.2 ? 28 - this.glow * 8 : 38;
+    const orbitSp = this.phase2 ? 2.4 : 1.3;
+    for (let i = 0; i < 4; i++) {
+      const a = t * orbitSp + (i * Math.PI) / 2;
+      if (Math.sin(a) >= 0) continue;
+      this.crystal(p, Math.cos(a) * orbitR + tremble, by + Math.sin(a) * 9 - 4, 5.5, fl * 0.5, glow * 0.5);
     }
-    // the body
-    this.crystal(p, 0, by, 26, fl, glow);
-    // inner core
-    const pulse = 0.5 + 0.5 * Math.sin(t * 3);
-    p.circle(2, by + 2, 6 + pulse * 2, (d) => (d < 0.35 ? C("#ffffff") : d < 0.7 ? C("#b8ecff") : C("#58b4ec")));
-    p.glow(2, by + 2, 34, C("#6cc4ec"), 0.45 + glow * 0.4 + pulse * 0.2);
-    // eyes
-    p.rect(5, by - 14, 4, 1, C("#ffffff"));
-    p.rect(12, by - 14, 3, 1, C("#ffffff"));
-    p.glow(9, by - 14, 10, C("#c8f8ff"), 0.6 + glow * 0.6);
+    // phase 2: translucent crystalline wing silhouettes spreading from behind the core
+    if (this.phase2) {
+      const flap = Math.sin(t * 4) * 3;
+      for (const s of [-1, 1]) {
+        p.poly([[s * 14 + tremble, by - 12], [s * 42 + tremble, by - 34 + flap], [s * 34 + tremble, by - 6 + flap], [s * 16 + tremble, by + 4]], s < 0 ? ICE.hi : ICE.base, 0.72);
+        p.polyline([[s * 14 + tremble, by - 12], [s * 42 + tremble, by - 34 + flap], [s * 34 + tremble, by - 6 + flap], [s * 16 + tremble, by + 4]], ICE.ink);
+        p.line(s * 16 + tremble, by - 10, s * 39 + tremble, by - 31 + flap, ICE.white, 0.85);
+      }
+    }
+    // back hand
+    this.crystal(p, this.hands.b[0] + tremble, this.hands.b[1] + by + 62, 8.5, fl * 0.6, glow * 0.5);
+    // crown of icicles with dark ink outline for sharp background separation
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 7 + tremble, h = 15 + (2 - Math.abs(i)) * 7;
+      const pts = [[x - 3, by - 26], [x + 3, by - 26], [x + Math.sign(i) * 2, by - 26 - h]];
+      p.poly(pts, (xx) => (xx < x ? ICE.hi : ICE.mid));
+      p.polyline([pts[0], pts[2], pts[1]], ICE.ink);
+    }
+    // the main faceted body
+    this.crystal(p, tremble, by, 27, fl, glow);
+    // inner core (shifts electric cyan-white in phase 2)
+    const pulse = 0.5 + 0.5 * Math.sin(t * (this.phase2 ? 6 : 3));
+    const coreR = (this.phase2 ? 7 : 6) + pulse * 2.2;
+    p.circle(2 + tremble, by + 2, coreR, (d) => (d < 0.42 ? C("#ffffff") : d < 0.72 ? C("#b8ecff") : this.phase2 ? C("#3af0ff") : C("#58b4ec")));
+    p.glow(2 + tremble, by + 2, 32, this.phase2 ? C("#3af0ff") : C("#6cc4ec"), 0.42 + glow * 0.35 + pulse * 0.18);
+    // eyes with crisp dark brow shadow
+    p.rect(4 + tremble, by - 15, 12, 3, ICE.ink);
+    p.rect(5 + tremble, by - 14, 4, 1, C("#ffffff"));
+    p.rect(12 + tremble, by - 14, 3, 1, C("#ffffff"));
+    p.glow(9 + tremble, by - 14, 10, C("#c8f8ff"), 0.55 + glow * 0.55);
     // front hand
-    this.crystal(p, this.hands.f[0], this.hands.f[1] + by + 62, 10, fl, glow);
+    this.crystal(p, this.hands.f[0] + tremble, this.hands.f[1] + by + 62, 10.5, fl, glow);
+    // orbiting crystal shards: front half in front of the body
+    for (let i = 0; i < 4; i++) {
+      const a = t * orbitSp + (i * Math.PI) / 2;
+      if (Math.sin(a) < 0) continue;
+      this.crystal(p, Math.cos(a) * orbitR + tremble, by + Math.sin(a) * 9 - 4, 6.5, fl, glow * 0.8);
+    }
   }
   draw() {
     if (this.removed || (this.dead && this.dying > 1.25)) return;
@@ -673,14 +731,17 @@ class Oculus extends Boss {
     this.blink = 0;
     this.open = 0;
     this.ey = -70;
+    this.charge = 0;
   }
   intro(dt, u) {
     const g = this.g;
     if (!this.introFx) {
       this.introFx = true;
-      this.body = g.fx.play("shadow/void-orb", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 0, life: 999, layer: "back", light: 0.9 });
+      this.body = g.fx.play("shadow/void-orb", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 0, life: 999, layer: "back", light: 0.6 });
       g.fx.play("arcane/portal", { x: this.x, y: this.ey + 30, palette: RAMPS.void, prio: 0, life: 2.4, layer: "back" });
-      g.fx.play("ui/countdown", { x: 160, y: 70, screen: true, from: 2, word: "FIGHT!", prio: 0, layer: "top", life: 2.4, speed: 1.15, palette: RAMPS.dangerVoid });
+      this.later(1.15, () => {
+        g.fx.play("ui/countdown", { x: 160, y: 66, screen: true, from: 1, word: "FIGHT!", prio: 0, layer: "top", life: 1.35, speed: 1.4, palette: RAMPS.dangerVoid });
+      });
       this.handles = [this.body];
     }
     this.open = u;
@@ -705,18 +766,20 @@ class Oculus extends Boss {
     this.look += (want - this.look) * Math.min(1, dt * 5);
     if (this.state === "idle") {
       const dx = h.x - this.x;
-      if (Math.abs(dx) > 90) this.x += Math.sign(dx) * 20 * dt;
+      if (Math.abs(dx) > 76) this.x += Math.sign(dx) * 22 * dt;
       this.ey = -70 + Math.sin(this.t * 1.3) * 6;
     }
+    this.charge = Math.max(0, this.charge - dt * 1.2);
     if ((this.blink -= dt) < -3.5) this.blink = 0.18;
   }
   beam() {
     const g = this.g, h = g.hero;
     this.hold(9);
+    this.charge = 1;
     // the scanner locks on to him: that's the tell
     g.fx.play("scifi/scanner", { x: h.x, y: h.y, follow: h, actor: rigActor(SKINS.hero).actor, palette: RAMPS.dangerVoid, prio: 0, life: 1, layer: "split" });
     sfx("warn");
-    g.danger(h.x - 22, h.x + 22, 0.95, 0.4);
+    this.warnAt(h.x, 0.95, RAMPS.dangerVoid, 24);
     this.later(0.95, () => {
       const ang = Math.atan2(h.y - 18 - this.ey, h.x - this.x), f = Math.cos(ang) >= 0 ? 1 : -1;
       const beamAng = f > 0 ? ang : Math.PI - ang;
@@ -805,8 +868,8 @@ class Oculus extends Boss {
   enterPhase2() {
     const g = this.g;
     this.order = ["beam", "hands", "hole", "starfall", "tendrils", "blast", "beam", "hex", "summon"];
-    this.skulls = g.fx.play("shadow/necro-skulls", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 1, life: 999, layer: "split", light: 0.7 });
-    this.storm = g.fx.play("weather/storm", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 999, light: 0.6, palette: ["#05020a", "#140628", "#2a0e4a", "#5a2a8a", "#a85ad8", "#e0a0ff", "#ffffff"] });
+    this.skulls = g.fx.play("shadow/necro-skulls", { x: this.x, y: this.ey, follow: this, dy: this.ey, center: true, palette: RAMPS.void, prio: 1, life: 999, layer: "split", light: 0.55 });
+    this.storm = g.fx.play("weather/storm", { x: 160, y: 170, screen: true, layer: "back", prio: 1, life: 999, every: 3, light: 0.42, palette: ["#05020a", "#140628", "#2a0e4a", "#5a2a8a", "#a85ad8", "#e0a0ff", "#ffffff"] });
     this.handles.push(this.skulls, this.storm);
   }
   hole() {
@@ -845,37 +908,71 @@ class Oculus extends Boss {
     });
   }
   drawBody(p, t, fl) {
+    const tremble = this.dead ? (Math.floor(t * 50) & 1 ? 2 : -2) : 0;
     const ey = this.ey, open = this.open * (this.blink > 0 ? 0.15 : 1);
-    // tentacles
+    const ringSp = this.phase2 ? 2.6 : 1.25;
+    // back half of tilted orbiting void rings
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2 + t * ringSp;
+      if (Math.sin(a) >= 0) continue;
+      const rx = Math.cos(a) * 33, ry = Math.sin(a) * 11;
+      const gx = rx * 0.92 - ry * 0.38, gy = rx * 0.38 + ry * 0.92;
+      p.dot(gx + tremble, ey + gy, k % 3 === 0 ? C("#3af0ff") : C("#a030d0"), 0.7);
+    }
+    // tentacles: tapered, luminous neon joints and tips, flaring wider during attacks
+    const flare = this.state === "attack" ? 1.45 : 1;
     for (let i = 0; i < 6; i++) {
-      const bx = (i - 2.5) * 9, pts = [];
+      const bx = (i - 2.5) * 9.5 + tremble, pts = [];
       for (let k = 0; k <= 8; k++) {
         const u = k / 8;
-        pts.push([bx + Math.sin(t * 2 + i + u * 4) * 6 * u, ey + 22 + u * 42 + Math.sin(t * 3 + i) * 3 * u]);
+        pts.push([
+          bx + (i - 2.5) * u * 3 * flare + Math.sin(t * (this.phase2 ? 3.2 : 2) + i + u * 4) * 6.5 * u * flare,
+          ey + 21 + u * 44 + Math.sin(t * 3 + i) * 3 * u,
+        ]);
       }
-      for (let k = 1; k < pts.length; k++) p.beam(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], 4 - (k / pts.length) * 3, k > 6 ? C("#ff3df0") : C("#1a0a2a"));
-      p.glow(pts[8][0], pts[8][1], 6, C("#ff3df0"), 0.6);
+      for (let k = 1; k < pts.length; k++) {
+        const w = 4.6 - (k / pts.length) * 3.2;
+        const col = k > 6 ? (this.phase2 ? C("#3af0ff") : C("#ff3df0")) : k > 4 ? C("#4a1470") : C("#1a0a2a");
+        p.beam(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], w, col);
+        if (k === 3 || k === 5) p.px(pts[k][0], pts[k][1], C("#ff7af0"));
+      }
+      p.glow(pts[8][0], pts[8][1], 7, this.phase2 ? C("#3af0ff") : C("#ff3df0"), 0.55);
     }
     // the eye
-    const R = 22, ry = R * Math.max(0.08, open);
-    p.ellipse(0, ey, R + 2, ry + 2, C("#0a0412"));
-    const lx = Math.cos(this.look) * 7 * (this.facing < 0 ? -1 : 1), ly = Math.sin(this.look) * 4;
-    p.ellipse(0, ey, R, ry, (d, ang) => {
+    const R = 23, ry = R * Math.max(0.08, open);
+    p.ellipse(tremble, ey, R + 2, ry + 2, C("#080210"));
+    const lx = Math.cos(this.look) * 7 + tremble, ly = Math.sin(this.look) * 4;
+    p.ellipse(tremble, ey, R, ry, (d, ang) => {
       const lit = Math.sin(ang) < -0.2 && d > 0.7;
       const base = d > 0.92 ? C("#3a1050") : lit ? C("#f0d8ff") : d > 0.75 ? C("#b88ad8") : C("#e0c8f0");
       return fl ? mix(base, C("#ffffff"), fl) >>> 0 : base;
     });
     if (open > 0.3) {
-      p.ellipse(lx, ey + ly, 11, Math.min(11, ry), (d, ang) => (d > 0.85 ? C("#2a0438") : d > 0.55 ? (Math.sin(ang * 6 + t) > 0 ? C("#ff3df0") : C("#c020c0")) : C("#3af0ff")));
-      p.ellipse(lx, ey + ly, 2.5, Math.min(8, ry * 0.8), C("#05000a"));
-      p.glow(lx, ey + ly, 26, C("#ff3df0"), 0.6 + (this.state === "attack" ? 0.4 : 0));
+      const ir = 11.5 - this.charge * 2;
+      p.ellipse(lx, ey + ly, ir, Math.min(ir, ry), (d, ang) => (
+        d > 0.85 ? C("#2a0438")
+        : d > 0.55 ? (Math.sin(ang * 6 + t * (this.phase2 ? 4 : 1.5)) > 0 ? C("#ff3df0") : C("#c020c0"))
+        : (this.charge > 0.2 ? C("#ffffff") : C("#3af0ff"))
+      ));
+      const pw = this.charge > 0.2 ? 1.5 : this.phase2 ? 2 + Math.sin(t * 10) * 0.6 : 2.5;
+      p.ellipse(lx, ey + ly, pw, Math.min(8.5, ry * 0.82), C("#05000a"));
+      p.glow(lx, ey + ly, 24 + this.charge * 10, this.charge > 0.2 ? C("#ff7af0") : C("#ff3df0"), 0.55 + (this.state === "attack" ? 0.35 : 0) + this.charge * 0.3);
       p.dot(lx - 4, ey + ly - 4, C("#ffffff"));
       p.dot(lx - 3, ey + ly - 4, C("#ffffff"));
     }
-    // veins
+    // veins & phase 2 void fractures
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 + 0.3;
-      p.line(Math.cos(a) * R * 0.95, ey + Math.sin(a) * ry * 0.95, Math.cos(a) * R * 0.6, ey + Math.sin(a) * ry * 0.6, C("#a02060"));
+      const col = this.phase2 && i % 2 === 0 ? C("#ff3df0") : C("#a02060");
+      p.line(tremble + Math.cos(a) * R * 0.95, ey + Math.sin(a) * ry * 0.95, tremble + Math.cos(a) * R * 0.56, ey + Math.sin(a) * ry * 0.56, col);
+    }
+    // front half of tilted orbiting void rings
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2 + t * ringSp;
+      if (Math.sin(a) < 0) continue;
+      const rx = Math.cos(a) * 33, ry2 = Math.sin(a) * 11;
+      const gx = rx * 0.92 - ry2 * 0.38, gy = rx * 0.38 + ry2 * 0.92;
+      p.dot(gx + tremble, ey + gy, k % 4 === 0 ? C("#ffffff") : k % 2 === 0 ? C("#ff6ad8") : C("#3af0ff"), 0.9);
     }
   }
   draw() {

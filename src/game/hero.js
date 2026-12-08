@@ -56,20 +56,27 @@ const SLOW = new Set(["cleave", "hammer", "reap", "spin", "flurry"]);
 
 const RUNP = { ...READY, weapon: "sword", fx: 13, fy: -23, sa: -1.9, bx: 4, by: -21, lean: 5 };
 const RUN = [
-  [0, { ...RUNP, crouch: 3, ffx: 10, ffy: -3, fbx: -9, fby: -7, bx: -2 }],
-  [0.095, { ...RUNP, crouch: 1, ffx: 2, ffy: -4, fbx: 1, fby: -12, fy: -24 }],
-  [0.19, { ...RUNP, crouch: 3, ffx: -8, ffy: -7, fbx: 10, fby: -3, bx: 8 }],
-  [0.285, { ...RUNP, crouch: 1, ffx: 1, ffy: -12, fbx: 2, fby: -4, fy: -24 }],
-  [0.38, { ...RUNP, crouch: 3, ffx: 10, ffy: -3, fbx: -9, fby: -7, bx: -2 }],
+  [0, { ...RUNP, crouch: 3, ffx: 11, ffy: -3, fbx: -10, fby: -7, bx: -3 }],
+  [0.095, { ...RUNP, crouch: 1, ffx: 2, ffy: -4, fbx: 1, fby: -13, fy: -24 }],
+  [0.19, { ...RUNP, crouch: 3, ffx: -9, ffy: -7, fbx: 11, fby: -3, bx: 9 }],
+  [0.285, { ...RUNP, crouch: 1, ffx: 1, ffy: -13, fbx: 2, fby: -4, fy: -24 }],
+  [0.38, { ...RUNP, crouch: 3, ffx: 11, ffy: -3, fbx: -10, fby: -7, bx: -3 }],
 ];
+const EVADE = { ...RUNP, crouch: 5, lean: 8, fx: 9, fy: -20, sa: -2.35, bx: -4, by: -22, ffx: 12, ffy: -2, fbx: -11, fby: -8 };
 const JUMP = { ...GUARD, crouch: 0, lean: 2, ffx: 7, ffy: -13, fbx: -4, fby: -9, fx: 13, fy: -27, sa: -1.7, bx: 2, by: -27 };
 const FALL = { ...GUARD, crouch: 0, lean: 1, ffx: 5, ffy: -7, fbx: -6, fby: -10, fx: 12, fy: -25, sa: -1.2, bx: 6, by: -28 };
 const LAND = { ...GUARD, crouch: 8, lean: 4, ffx: 9, fbx: -9, fx: 14, fy: -15, sa: -0.3 };
 const HURT = { ...GUARD, crouch: 3, lean: -5, hx: -1, fx: 4, fy: -27, sa: -2, bx: -2, by: -29 };
 const KNEEL = { ...GUARD, crouch: 11, lean: 8, hy: 2, fx: 15, fy: -8, sa: 1.4, bx: 6, by: -14, ffx: 10, fbx: -9, toeB: true };
 
-const SCARF = [hex("#ff6d86") >>> 0, hex("#d8283e") >>> 0, hex("#8e1430") >>> 0, hex("#4a0a1c") >>> 0];
+const SCARF = [hex("#ff7e96") >>> 0, hex("#e02b44") >>> 0, hex("#961432") >>> 0, hex("#260612") >>> 0];
 const GHOST_C = hex("#ff8a5a") >>> 0;
+const EVADE_GHOST_C = hex("#7cc8ff") >>> 0;
+const STEP_DUST = { ember: hex("#d46a3a") >>> 0, frost: hex("#a8dcf4") >>> 0, void: hex("#b866f0") >>> 0 };
+const WEAPON_OF = {
+  slash: "sword", cross: "sword", cleave: "greatsword", thrust: "sword", spin: "sword",
+  claw: "claw", flurry: "dagger", whip: "whip", sweep: "spear", uppercut: "fist", hammer: "hammer", reap: "scythe",
+};
 
 export class Hero {
   constructor(game) {
@@ -106,6 +113,10 @@ export class Hero {
     this.ghosts = [];
     this.ghostAcc = 0;
     this.glow = 0;
+    this.lastWeapon = "sword";
+    this.evadeFxCd = 0;
+    this.stepPuffs = [];
+    this.stepAcc = 0;
     this.scarf = Array.from({ length: 8 }, () => ({ x: 40, y: -30, px: 40, py: -30 }));
     this.stats = { atk: 10, atkSpeed: 1, crit: 0.08, critMul: 2.2, speed: 86, magnet: 34, armor: 0, regen: 0.8, lifesteal: 0 };
     this.lastPose = GUARD;
@@ -156,6 +167,7 @@ export class Hero {
     if (this.queuedT <= 0) this.queued = 0;
     this.landT = Math.max(0, this.landT - dt);
     this.glow = Math.max(0, this.glow - dt * 3);
+    this.evadeFxCd = Math.max(0, this.evadeFxCd - dt);
     if (this.chainT <= 0) this.chain = 0;
     if (this.stats.regen) this.heal(this.stats.regen * dt, true);
 
@@ -226,6 +238,11 @@ export class Hero {
       }
     }
     this.evading = evade;
+    if (evade && this.onGround && this.evadeFxCd <= 0) {
+      this.evadeFxCd = 0.42;
+      g.fx.play("fxrush/hero-dash", { x: this.x, y: 0, flip: evade < 0, prio: 2, layer: "back", light: 0.7 });
+      sfx("whoosh", { w: 0.25, pan: g.pan(this.x), pitch: 1.35 });
+    }
 
     // a held direction takes over at once: cut the wind-up or the recovery (as soon as the last hit has landed),
     // never the blow itself
@@ -286,7 +303,8 @@ export class Hero {
     }
 
     this.physics(dt);
-    this.trail(dt, this.act?.pose?.ghost);
+    this.updateStepPuffs(dt);
+    this.trail(dt, this.act?.pose?.ghost || (this.evading && Math.abs(this.vx) > 60), this.evading ? EVADE_GHOST_C : GHOST_C);
     this.updateScarf(dt);
   }
 
@@ -393,7 +411,15 @@ export class Hero {
       onHit: (hit, i, act) => g.heroHit(a, hit, i, act),
     });
     // a lunge closes the gap it was chosen for
-    if (COMBO.lunge.includes(name) && this.onGround) this.vx = this.facing * 90;
+    if (COMBO.lunge.includes(name) && this.onGround) {
+      this.vx = this.facing * 90;
+      g.fx.play("fxrush/hero-dash", { x: this.x, y: 0, flip: this.facing < 0, palette: RAMPS[a.palette] ?? RAMPS.hero, prio: 2, layer: "back", light: 0.55 });
+    }
+    const weapon = WEAPON_OF[name] ?? "sword";
+    if (weapon !== this.lastWeapon) {
+      this.lastWeapon = weapon;
+      g.fx.play("fxrush/weapon-conjure", { x: this.x + this.facing * 10, y: this.y - 22, palette: RAMPS[a.palette] ?? RAMPS.hero, prio: 2, layer: "top", light: 0.75 });
+    }
     if (!this.onGround) this.airAttacked = true;
     return true;
   }
@@ -448,14 +474,50 @@ export class Hero {
     if (this.hurtT > 0) return HURT;
     if (!this.onGround) return this.vy < 0 ? JUMP : FALL;
     if (this.landT > 0) return LAND;
+    if (this.evading && Math.abs(this.vx) > 55) return EVADE;
     if (Math.abs(this.vx) > 12) return poseAt(RUN, this.animT % 0.38);
     return poseAt(IDLE, this.animT % 1.2);
   }
-  trail(dt, on) {
+  updateStepPuffs(dt) {
+    if (this.onGround && !this.act && Math.abs(this.vx) > 48) {
+      this.stepAcc += dt;
+      if (this.stepAcc >= 0.17) {
+        this.stepAcc = 0;
+        const theme = this.game.stage?.theme ?? "ember";
+        const col = STEP_DUST[theme] ?? STEP_DUST.ember;
+        for (let i = 0; i < 2; i++) {
+          this.stepPuffs.push({
+            x: this.x - Math.sign(this.vx) * (3 + i * 2),
+            y: -1 - i,
+            vx: -Math.sign(this.vx) * (14 + i * 12),
+            vy: -16 - i * 10,
+            age: 0,
+            life: 0.22 + i * 0.06,
+            col,
+          });
+        }
+        if (this.stepPuffs.length > 10) this.stepPuffs.splice(0, this.stepPuffs.length - 10);
+      }
+    } else {
+      this.stepAcc = 0.1;
+    }
+    let write = 0;
+    for (let i = 0; i < this.stepPuffs.length; i++) {
+      const p = this.stepPuffs[i];
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      p.x += p.vx * dt;
+      p.y = Math.min(0, p.y + p.vy * dt);
+      p.vy += 90 * dt;
+      this.stepPuffs[write++] = p;
+    }
+    this.stepPuffs.length = write;
+  }
+  trail(dt, on, color = GHOST_C) {
     this.ghostAcc += dt;
     if (on && this.ghostAcc >= 1 / 30) {
       this.ghostAcc = 0;
-      this.ghosts.push({ pose: this.lastPose, x: this.x, y: this.y, f: this.facing < 0, age: 0 });
+      this.ghosts.push({ pose: this.lastPose, x: this.x, y: this.y, f: this.facing < 0, age: 0, color });
       if (this.ghosts.length > 6) this.ghosts.shift();
     }
     for (const g of this.ghosts) g.age += dt;
@@ -487,7 +549,16 @@ export class Hero {
     const pose = this.currentPose();
     this.lastPose = pose;
     const flip = this.facing < 0;
-    for (const g of this.ghosts) drawGhost(g.pose, g.x, g.y, g.f, GHOST_C, 0.45 * (1 - g.age / 0.16));
+    const C = frame.color, L = frame.light, W = frame.w, H = frame.h;
+    for (const p of this.stepPuffs) {
+      const px = Math.round(p.x) - frame.ox, py = Math.round(p.y) - frame.oy;
+      if (px >= 0 && py >= 0 && px < W && py < H) {
+        const k = 1 - p.age / p.life;
+        C[py * W + px] = p.col;
+        addLight(L, py * W + px, p.col, 0.25 * k);
+      }
+    }
+    for (const g of this.ghosts) drawGhost(g.pose, g.x, g.y, g.f, g.color ?? GHOST_C, 0.48 * (1 - g.age / 0.16));
     this.drawScarf();
     const blink = this.iframes > 0 && !this.dead && Math.floor(this.iframes * 20) % 2 === 0;
     const alpha = this.dead ? Math.max(0, 1 - Math.max(0, this.deadT - 1.2)) : blink ? 0.55 : 1;
@@ -495,7 +566,7 @@ export class Hero {
       flash: this.flash > 0.5 ? 1 : 0,
       tint: this.flash > 0 && this.flash <= 0.5 ? [hex("#ff3050") >>> 0, 0.45] : this.invuln > 0 && this.moveOverride ? [hex("#ffd27a") >>> 0, 0.15] : null,
       alpha,
-      glow: this.act ? 0.6 + this.glow * 0.6 : 0.15,
+      glow: this.act ? 0.65 + this.glow * 0.6 : 0.18,
     });
   }
   drawScarf() {
