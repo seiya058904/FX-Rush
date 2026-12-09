@@ -184,6 +184,8 @@ const PRIORITY = {
 };
 const FATIGUE = new Set(["hit", "xp", "kill", "swing", "explode", "zap", "missile", "shoot", "fire", "ice"]);
 const GLOBAL_SOFT_CAP = 16;
+// HARD_CAP gates P1/P2 only. P0 (rush/levelup/roar/victory/stage/hurt/ui/...) always plays, each bounded by its LIMIT, so
+// activeVoices can briefly read 21+ by design (a P0 cue arriving at 20) - it is a budget for non-critical sounds, not a ceiling.
 const GLOBAL_HARD_CAP = 20;
 const voices = {}, lastAt = {}, burst = {};
 let activeVoices = 0;
